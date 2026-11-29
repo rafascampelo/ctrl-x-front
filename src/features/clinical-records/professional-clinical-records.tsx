@@ -165,6 +165,7 @@ export function ProfessionalClinicalRecords({
   const [editingDraft, setEditingDraft] = useState<ClinicalRecord | null>(null);
   const [finalizingId, setFinalizingId] = useState<string | null>(null);
   const [amendingId, setAmendingId] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const patientQuery = useQuery({
     queryKey: ["care", user.id, "patient", patientId],
@@ -504,13 +505,13 @@ export function ProfessionalClinicalRecords({
           </form>
         </section>
 
-        {/* Coluna Direita: Lista de Rascunhos, Finalizados e Adendos */}
+        {/* Coluna Direita: Lista Detalhada de Rascunhos, Finalizados e Adendos */}
         <section className={styles.surface} aria-labelledby="records-list-title">
           <div className={styles.surfaceHeader}>
             <div>
               <h2 id="records-list-title">Histórico de prontuários</h2>
               <p className={styles.subtitle}>
-                Rascunhos editáveis e registros finalizados imutáveis.
+                Consulte avaliações, condutas e adendos registrados.
               </p>
             </div>
           </div>
@@ -522,117 +523,196 @@ export function ProfessionalClinicalRecords({
               <p>Nenhum prontuário registrado para este paciente ainda.</p>
             </div>
           ) : (
-            <div className={styles.recordsList}>
-              {records.map((rec) => {
-                const isDraft = rec.status === "draft";
-                const isSelected = editingDraft?.id === rec.id;
+            <>
+              <div className={styles.recordsList}>
+                {records.map((rec) => {
+                  const isDraft = rec.status === "draft";
+                  const isSelected = editingDraft?.id === rec.id;
+                  const isExpanded = expandedId === rec.id;
 
-                return (
-                  <article
-                    key={rec.id}
-                    className={[
-                      styles.recordCard,
-                      isSelected ? styles.recordCardSelected : "",
-                    ].join(" ")}
-                  >
-                    <div className={styles.recordTop}>
-                      <span
-                        className={
-                          isDraft ? styles.statusDraft : styles.statusFinalized
-                        }
-                      >
-                        {isDraft ? "Rascunho" : "Finalizado"}
-                      </span>
-                      <span className={styles.recordDate}>
-                        {formatDateTime(rec.updated_at)}
-                      </span>
-                    </div>
-
-                    <h3 className={styles.recordTitle}>
-                      {rec.chief_complaint} ·{" "}
-                      {formatBodyRegion(rec.body_region)}
-                    </h3>
-
-                    <div className={styles.actionsRow}>
-                      {isDraft ? (
-                        <>
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            className={styles.smallBtn}
-                            onClick={() => loadDraftIntoForm(rec)}
+                  return (
+                    <article
+                      key={rec.id}
+                      className={[
+                        styles.recordCard,
+                        isSelected ? styles.recordCardSelected : "",
+                      ].join(" ")}
+                    >
+                      <div className={styles.recordTop}>
+                        <div className={styles.badgeGroup}>
+                          <span
+                            className={
+                              isDraft
+                                ? styles.statusDraft
+                                : styles.statusFinalized
+                            }
                           >
-                            Editar rascunho
-                          </Button>
-                          <Button
-                            type="button"
-                            className={styles.smallBtn}
-                            onClick={() => setFinalizingId(rec.id)}
-                          >
-                            Finalizar
-                          </Button>
-                        </>
-                      ) : (
+                            {isDraft ? "Rascunho" : "Finalizado"}
+                          </span>
+                          <span className={styles.metaBadge}>
+                            {formatBodyRegion(rec.body_region)}
+                          </span>
+                          {typeof rec.pain_intensity === "number" && (
+                            <span className={styles.painBadge}>
+                              Dor {rec.pain_intensity}/10
+                            </span>
+                          )}
+                        </div>
+                        <span className={styles.recordDate}>
+                          {isDraft
+                            ? `Editado em ${formatDateTime(rec.updated_at)}`
+                            : `Finalizado em ${formatDateTime(rec.finalized_at ?? rec.updated_at)}`}
+                        </span>
+                      </div>
+
+                      <h3 className={styles.recordTitle}>{rec.chief_complaint}</h3>
+
+                      {/* Resumo Clínico Imediato */}
+                      <dl className={styles.clinicalGrid}>
+                        <div className={styles.clinicalBlock}>
+                          <dt>Plano de cuidado / Conduta</dt>
+                          <dd>{rec.care_plan}</dd>
+                        </div>
+                        <div className={styles.clinicalBlock}>
+                          <dt>Metas terapêuticas</dt>
+                          <dd>{rec.therapeutic_goals}</dd>
+                        </div>
+
+                        {isExpanded && (
+                          <>
+                            <div className={styles.clinicalBlock}>
+                              <dt>Anamnese</dt>
+                              <dd>{rec.anamnesis}</dd>
+                            </div>
+                            <div className={styles.clinicalBlock}>
+                              <dt>Avaliação física</dt>
+                              <dd>{rec.physical_assessment}</dd>
+                            </div>
+                            <div className={styles.clinicalBlock}>
+                              <dt>Limitações funcionais</dt>
+                              <dd>{rec.functional_limitations}</dd>
+                            </div>
+                            {rec.notes && (
+                              <div className={styles.clinicalBlock}>
+                                <dt>Observações adicionais</dt>
+                                <dd>{rec.notes}</dd>
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </dl>
+
+                      <div className={styles.actionsRow}>
                         <Button
                           type="button"
                           variant="secondary"
                           className={styles.smallBtn}
+                          aria-expanded={isExpanded}
                           onClick={() =>
-                            setAmendingId((prev) =>
+                            setExpandedId((prev) =>
                               prev === rec.id ? null : rec.id,
                             )
                           }
                         >
-                          {amendingId === rec.id
-                            ? "Fechar adendo"
-                            : "+ Adicionar adendo"}
+                          {isExpanded
+                            ? "Ocultar detalhes"
+                            : "Ver ficha completa"}
                         </Button>
-                      )}
-                    </div>
 
-                    {/* Exibição de Adendos (Append-only) */}
-                    {(rec.amendments.length > 0 || amendingId === rec.id) && (
-                      <div className={styles.amendmentsBox}>
-                        <h4 className={styles.amendmentsTitle}>
-                          Adendos ({rec.amendments.length})
-                        </h4>
-
-                        {rec.amendments.map((amend) => (
-                          <div key={amend.id} className={styles.amendmentItem}>
-                            <span className={styles.amendmentMeta}>
-                              {formatDateTime(amend.created_at)} ·{" "}
-                              {amend.reason}
-                            </span>
-                            <p className={styles.amendmentText}>
-                              {amend.content}
-                            </p>
-                          </div>
-                        ))}
-
-                        {amendingId === rec.id && (
-                          <AmendmentFormBox
-                            recordId={rec.id}
-                            onSuccess={() => {
-                              setAmendingId(null);
-                              setNotice("Adendo registrado ao prontuário.");
-                              void client.invalidateQueries({
-                                queryKey: [
-                                  "care",
-                                  user.id,
-                                  "patient",
-                                  patientId,
-                                  "clinical-records",
-                                ],
-                              });
-                            }}
-                          />
+                        {isDraft ? (
+                          <>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              className={styles.smallBtn}
+                              onClick={() => loadDraftIntoForm(rec)}
+                            >
+                              Editar rascunho
+                            </Button>
+                            <Button
+                              type="button"
+                              className={styles.smallBtn}
+                              onClick={() => setFinalizingId(rec.id)}
+                            >
+                              Finalizar
+                            </Button>
+                          </>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            className={styles.smallBtn}
+                            onClick={() =>
+                              setAmendingId((prev) =>
+                                prev === rec.id ? null : rec.id,
+                              )
+                            }
+                          >
+                            {amendingId === rec.id
+                              ? "Fechar adendo"
+                              : "+ Adicionar adendo"}
+                          </Button>
                         )}
                       </div>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
+
+                      {/* Exibição de Adendos (Append-only) */}
+                      {(rec.amendments.length > 0 || amendingId === rec.id) && (
+                        <div className={styles.amendmentsBox}>
+                          <h4 className={styles.amendmentsTitle}>
+                            Adendos ({rec.amendments.length})
+                          </h4>
+
+                          {rec.amendments.map((amend) => (
+                            <div key={amend.id} className={styles.amendmentItem}>
+                              <span className={styles.amendmentMeta}>
+                                {formatDateTime(amend.created_at)} ·{" "}
+                                {amend.reason}
+                              </span>
+                              <p className={styles.amendmentText}>
+                                {amend.content}
+                              </p>
+                            </div>
+                          ))}
+
+                          {amendingId === rec.id && (
+                            <AmendmentFormBox
+                              recordId={rec.id}
+                              onSuccess={() => {
+                                setAmendingId(null);
+                                setNotice("Adendo registrado ao prontuário.");
+                                void client.invalidateQueries({
+                                  queryKey: [
+                                    "care",
+                                    user.id,
+                                    "patient",
+                                    patientId,
+                                    "clinical-records",
+                                  ],
+                                });
+                              }}
+                            />
+                          )}
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+
+              {recordsQuery.hasNextPage && (
+                <div className={styles.loadMoreRow}>
+                  <Button
+                    variant="secondary"
+                    disabled={recordsQuery.isFetchingNextPage}
+                    onClick={() => void recordsQuery.fetchNextPage()}
+                  >
+                    {recordsQuery.isFetchingNextPage
+                      ? "Carregando…"
+                      : "Carregar prontuários anteriores"}
+                  </Button>
+                </div>
+              )}
+            </>
           )}
         </section>
       </div>
