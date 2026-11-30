@@ -94,6 +94,13 @@
   color: var(--color-error);
 }
 
+.validationHint {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--color-error);
+}
+
 /* Lista de Documentos & Revisão OCR */
 .docsList {
   display: grid;
@@ -213,10 +220,33 @@
   align-items: center;
 }
 
+.accessControl {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.accessStatus {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
 .smallBtn {
-  min-height: 2.25rem;
+  min-height: 2.75rem;
   padding: 0.375rem 0.875rem;
   font-size: 0.8125rem;
+}
+
+.loadMore {
+  width: 100%;
+  margin-top: 1rem;
 }
 
 .emptyState {

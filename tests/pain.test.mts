@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createPainRecord, listPainRecords } from "../src/services/pain.ts";
+import {
+  createPainRecord,
+  deletePainRecord,
+  listPainRecords,
+  updatePainRecord,
+} from "../src/services/pain.ts";
 import { ApiError } from "../src/services/api-client.ts";
 
 process.env.TZ = "America/New_York";
@@ -70,6 +75,42 @@ test("lists the patient's own entries using the opaque cursor and local date bou
   });
   assert.equal(options.credentials, "include");
   assert.equal(options.signal, signal);
+});
+
+test("updates and deletes only the selected patient's diary entry", async (t) => {
+  const calls: Array<[string, RequestInit]> = [];
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (url: string, options: RequestInit) => {
+      calls.push([url, options]);
+      return options.method === "DELETE"
+        ? new Response(null, { status: 204 })
+        : Response.json(entry);
+    },
+  );
+
+  await updatePainRecord(entry.id, {
+    region: "lombar",
+    intensity: 4,
+    description: "  ",
+    occurred_at: "2026-03-08T06:00:00Z",
+  });
+  await deletePainRecord(entry.id);
+
+  assert.equal(calls[0][0], `/api/v1/pain-entries/${entry.id}`);
+  assert.equal(calls[0][1].method, "PATCH");
+  assert.equal(calls[0][1].credentials, "include");
+  assert.deepEqual(JSON.parse(String(calls[0][1].body)), {
+    region: "lombar",
+    intensity: 4,
+    description: null,
+    occurred_at: "2026-03-08T06:00:00Z",
+  });
+  assert.equal(calls[1][0], `/api/v1/pain-entries/${entry.id}`);
+  assert.equal(calls[1][1].method, "DELETE");
+  assert.equal(calls[1][1].credentials, "include");
+  assert.throws(() => deletePainRecord("invalid"));
 });
 
 test("a missing history response stays an error", async (t) => {
