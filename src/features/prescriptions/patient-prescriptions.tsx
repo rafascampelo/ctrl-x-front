@@ -16,6 +16,7 @@ import {
   logPrescriptionCompletion,
 } from "@/services/prescriptions";
 import styles from "./prescriptions.module.css";
+import { localDateKey } from "./local-date";
 
 function formatDate(iso: string) {
   return new Intl.DateTimeFormat("pt-BR", {
@@ -28,15 +29,19 @@ export function PatientPrescriptions() {
   const { user } = useCare();
   const client = useQueryClient();
   const [notice, setNotice] = useState("");
-  const [completingId, setCompletingId] = useState<string | null>(null);
-  const [today, setToday] = useState(() => new Date().toDateString());
+  const [today, setToday] = useState(() => localDateKey(new Date()));
+  const [occurrenceDate, setOccurrenceDate] = useState(today);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
-      setToday(new Date().toDateString());
+      const currentDate = localDateKey(new Date());
+      setToday(currentDate);
+      setOccurrenceDate((selectedDate) =>
+        selectedDate === today ? currentDate : selectedDate,
+      );
     }, 60_000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [today]);
 
   const query = useInfiniteQuery({
     queryKey: ["care", user.id, "prescriptions"],
@@ -48,9 +53,17 @@ export function PatientPrescriptions() {
   });
 
   const completeMutation = useMutation({
-    mutationFn: (prescriptionId: string) =>
-      logPrescriptionCompletion(prescriptionId),
-    onSuccess: async (completion, prescriptionId) => {
+    mutationFn: (target: {
+      prescriptionId: string;
+      exerciseId: string;
+      occurrenceDate: string;
+    }) =>
+      logPrescriptionCompletion(
+        target.prescriptionId,
+        target.exerciseId,
+        target.occurrenceDate,
+      ),
+    onSuccess: async (completion, target) => {
       client.setQueryData<
         InfiniteData<Awaited<ReturnType<typeof listPatientPrescriptions>>, string | undefined>
       >(["care", user.id, "prescriptions"], (current) =>
@@ -59,7 +72,7 @@ export function PatientPrescriptions() {
           pages: current.pages.map((page) => ({
             ...page,
             items: page.items.map((rx) =>
-              rx.id === prescriptionId &&
+              rx.id === target.prescriptionId &&
               !rx.completions.some((item) => item.id === completion.id)
                 ? { ...rx, completions: [...rx.completions, completion] }
                 : rx,
@@ -67,7 +80,7 @@ export function PatientPrescriptions() {
           })),
         },
       );
-      setNotice("Sessão de exercícios registrada no seu calendário.");
+      setNotice("Exercício concluído e registrado no seu histórico.");
       await client.invalidateQueries({
         queryKey: ["care", user.id, "prescriptions"],
       });
@@ -75,15 +88,12 @@ export function PatientPrescriptions() {
         queryKey: ["care", user.id, "timeline"],
       });
     },
-    onSettled: () => setCompletingId(null),
   });
 
   useSessionError(query.error || completeMutation.error);
 
   const isEndpointMissing =
-    (query.error instanceof ApiError && query.error.status === 404) ||
-    (completeMutation.error instanceof ApiError &&
-      completeMutation.error.status === 404);
+    query.error instanceof ApiError && query.error.status === 404;
 
   const prescriptions = [
     ...new Map(
@@ -100,8 +110,8 @@ export function PatientPrescriptions() {
         <div>
           <h2 id="patient-rx-title">Suas rotinas de exercícios</h2>
           <p className={styles.subtitle}>
-            Siga as orientações do seu fisioterapeuta e registre cada treino
-            concluído.
+            Siga as orientações do seu fisioterapeuta e acompanhe o progresso de
+            cada exercício prescrito.
           </p>
         </div>
         <Button
@@ -112,6 +122,16 @@ export function PatientPrescriptions() {
           Atualizar
         </Button>
       </div>
+
+      <label className={styles.occurrencePicker}>
+        <span>Data desta ocorrência</span>
+        <input
+          type="date"
+          value={occurrenceDate}
+          max={today}
+          onChange={(event) => setOccurrenceDate(event.target.value)}
+        />
+      </label>
 
       {isEndpointMissing && (
         <Feedback message="A tela de Prescrição de Exercícios está pronta e aguardando a ativação da rota /api/v1/me/prescriptions no back-end." />
@@ -139,12 +159,19 @@ export function PatientPrescriptions() {
       ) : (
         <div className={styles.prescriptionsList}>
           {prescriptions.map((rx) => {
-            const isLoggingThis =
-              completeMutation.isPending && completingId === rx.id;
-            const completedToday = rx.completions.some(
-              (completion) =>
-                new Date(completion.completed_at).toDateString() === today,
+            const completedExerciseIds = new Set(
+              rx.completions.flatMap((completion) =>
+                completion.occurrence_date === occurrenceDate &&
+                completion.exercise_id
+                  ? [completion.exercise_id]
+                  : [],
+              ),
             );
+            const completedCount = completedExerciseIds.size;
+            const progressPercent = Math.round(
+              (completedCount / rx.exercises.length) * 100,
+            );
+            const occurrenceComplete = completedCount === rx.exercises.length;
 
             return (
               <article key={rx.id} className={styles.prescriptionCard}>
@@ -168,9 +195,9 @@ export function PatientPrescriptions() {
                 )}
 
                 <ul className={styles.exerciseList}>
-                  {rx.exercises.map((ex, index) => (
+                  {rx.exercises.map((ex) => (
                     <li
-                      key={ex.id ?? `${rx.id}-${index}`}
+                      key={ex.id}
                       className={styles.exerciseItem}
                     >
                       <div>
@@ -182,31 +209,77 @@ export function PatientPrescriptions() {
                       <span className={styles.dosagePill}>
                         {ex.sets}x · {ex.reps}
                       </span>
+                      <Button
+                        variant="secondary"
+                        className={
+                          completedExerciseIds.has(ex.id)
+                            ? styles.completedButton
+                            : styles.exerciseCompletionButton
+                        }
+                        disabled={
+                          completeMutation.isPending ||
+                          completedExerciseIds.has(ex.id)
+                        }
+                        aria-label={
+                          completedExerciseIds.has(ex.id)
+                            ? `${ex.name}: concluído nesta ocorrência`
+                            : `Registrar ${ex.name} como concluído`
+                        }
+                        onClick={() => {
+                          if (
+                            completeMutation.isPending ||
+                            completedExerciseIds.has(ex.id)
+                          ) {
+                            return;
+                          }
+                          setNotice("");
+                          completeMutation.mutate({
+                            prescriptionId: rx.id,
+                            exerciseId: ex.id,
+                            occurrenceDate,
+                          });
+                        }}
+                      >
+                        {completeMutation.isPending &&
+                        completeMutation.variables?.prescriptionId === rx.id &&
+                        completeMutation.variables.exerciseId === ex.id &&
+                        completeMutation.variables.occurrenceDate === occurrenceDate
+                          ? "Registrando…"
+                          : completedExerciseIds.has(ex.id)
+                            ? "Concluído"
+                            : "Registrar"}
+                      </Button>
                     </li>
                   ))}
                 </ul>
 
                 <div className={styles.cardFooter}>
                   <span className={styles.completionCount}>
-                    Sessões concluídas:{" "}
-                    <strong>{rx.completions.length}</strong>
+                    <strong>
+                      {completedCount} de {rx.exercises.length} exercícios
+                    </strong>{" "}
+                    concluídos nesta ocorrência
                   </span>
-                  <Button
-                    className={completedToday ? styles.completedButton : undefined}
-                    disabled={completeMutation.isPending || completedToday}
-                    onClick={() => {
-                      if (completedToday || completeMutation.isPending) return;
-                      setNotice("");
-                      setCompletingId(rx.id);
-                      completeMutation.mutate(rx.id);
-                    }}
-                  >
-                    {isLoggingThis
-                      ? "Registrando…"
-                      : completedToday
-                        ? "Concluído hoje"
-                        : "Marcar treino como concluído"}
-                  </Button>
+                  <span className={styles.occurrenceStatus}>
+                    {occurrenceComplete
+                      ? "Treino completo"
+                      : completedCount > 0
+                        ? "Treino em andamento"
+                        : "Treino não iniciado"}
+                  </span>
+                </div>
+                <div
+                  className={styles.progressTrack}
+                  role="progressbar"
+                  aria-label={`Progresso de ${rx.title} em ${occurrenceDate}`}
+                  aria-valuenow={progressPercent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <div
+                    className={styles.progressFill}
+                    style={{ transform: `scaleX(${progressPercent / 100})` }}
+                  />
                 </div>
               </article>
             );

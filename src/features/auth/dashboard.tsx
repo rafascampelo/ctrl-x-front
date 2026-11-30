@@ -19,28 +19,13 @@ import { authRequest, AuthError, dashboardPath, type User } from "./auth";
 type ExerciseMonitorPatient = {
   id: string;
   full_name: string;
-  session_count: number;
+  exercise_count: number;
   latest_completion: string;
 };
-
-function dateKeyAtTimeZone(date: Date, timeZone: string) {
-  const parts = new Map(
-    new Intl.DateTimeFormat("en-US", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    })
-      .formatToParts(date)
-      .map((part) => [part.type, part.value]),
-  );
-  return `${parts.get("year")}-${parts.get("month")}-${parts.get("day")}`;
-}
 
 async function getTodayExerciseActivity(
   patients: PatientProfile[],
   todayKey: string,
-  timeZone: string,
   signal?: AbortSignal,
 ) {
   const activity: ExerciseMonitorPatient[] = [];
@@ -59,8 +44,8 @@ async function getTodayExerciseActivity(
         prescription.completions
           .filter(
             (completion) =>
-              dateKeyAtTimeZone(new Date(completion.completed_at), timeZone) ===
-              todayKey,
+              completion.exercise_id !== null &&
+              completion.occurrence_date === todayKey,
           )
           .map((completion) => completion.completed_at),
       );
@@ -69,7 +54,7 @@ async function getTodayExerciseActivity(
         activity.push({
           id: patient.id,
           full_name: patient.full_name,
-          session_count: todayCompletions.length,
+          exercise_count: todayCompletions.length,
           latest_completion: todayCompletions.sort().at(-1)!,
         });
       }
@@ -152,7 +137,6 @@ export function Dashboard({ role }: { role: User["role"] }) {
       getTodayExerciseActivity(
         patientsQuery.data ?? [],
         todayKey,
-        timezone,
         signal,
       ),
     enabled:
@@ -183,7 +167,7 @@ export function Dashboard({ role }: { role: User["role"] }) {
     (total, day) => total + day.clinical_record_count,
     0,
   );
-  const monthlyExercises = monthlyDays.reduce(
+  const monthlyExerciseCompletions = monthlyDays.reduce(
     (total, day) => total + day.exercise_count,
     0,
   );
@@ -434,13 +418,13 @@ export function Dashboard({ role }: { role: User["role"] }) {
                   <dd>{todayPainCount}</dd>
                 </div>
                 <div>
-                  <dt>Exercícios feitos</dt>
+                  <dt>Exercícios concluídos</dt>
                   <dd>{todayExerciseCount}</dd>
                 </div>
               </dl>
               <p className={styles.dailyMessage}>
                 {todayPainCount + todayExerciseCount === 0
-                  ? "Você ainda não registrou exercícios feitos ou dores hoje."
+                  ? "Você ainda não registrou exercícios concluídos ou dores hoje."
                   : "Registros feitos hoje:"}
               </p>
               {todayPainCount + todayExerciseCount > 0 && (
@@ -617,12 +601,12 @@ export function Dashboard({ role }: { role: User["role"] }) {
 
                   <dl className={styles.historyMetrics}>
                     <div className={styles.historyStatCard}>
-                      <dt>Treinos concluídos</dt>
-                      <dd>{monthlyExercises}</dd>
+                      <dt>Exercícios concluídos</dt>
+                      <dd>{monthlyExerciseCompletions}</dd>
                       <span className={styles.historyStatHint}>
-                        {monthlyExercises === 1
-                          ? "1 sessão registrada no mês"
-                          : `${monthlyExercises} sessões registradas no mês`}
+                        {monthlyExerciseCompletions === 1
+                          ? "1 exercício registrado no mês"
+                          : `${monthlyExerciseCompletions} exercícios registrados no mês`}
                       </span>
                     </div>
 
@@ -783,7 +767,7 @@ export function Dashboard({ role }: { role: User["role"] }) {
                 >
                   <span className={styles.moduleTag}>Módulo 07 · Reabilitação</span>
                   <h3>Exercícios Prescritos</h3>
-                  <p>Consulte séries, repetições e marque treinos concluídos.</p>
+                  <p>Consulte séries, repetições e registre cada exercício concluído.</p>
                 </Link>
 
                 <Link
@@ -811,7 +795,7 @@ export function Dashboard({ role }: { role: User["role"] }) {
                     Exercícios registrados hoje
                   </h2>
                   <p className={styles.mutedText}>
-                    Pacientes com sessões concluídas nas rotinas prescritas.
+                    Exercícios concluídos individualmente nas prescrições.
                   </p>
                 </div>
                 <Button
@@ -838,7 +822,7 @@ export function Dashboard({ role }: { role: User["role"] }) {
                   Vincule pacientes para acompanhar os exercícios registrados.
                 </p>
               ) : exerciseMonitoring.isPending ? (
-                <CareLoading title="Verificando sessões de exercícios" />
+                <CareLoading title="Verificando exercícios concluídos" />
               ) : exerciseMonitoring.isError ? (
                 <CareError
                   error={exerciseMonitoring.error}
@@ -852,9 +836,9 @@ export function Dashboard({ role }: { role: User["role"] }) {
                       <div>
                         <strong>{item.full_name}</strong>
                         <span>
-                          {item.session_count === 1
-                            ? "1 sessão concluída"
-                            : `${item.session_count} sessões concluídas`}
+                          {item.exercise_count === 1
+                            ? "1 exercício concluído"
+                            : `${item.exercise_count} exercícios concluídos`}
                         </span>
                       </div>
                       <time dateTime={item.latest_completion}>
@@ -870,7 +854,7 @@ export function Dashboard({ role }: { role: User["role"] }) {
                 </ul>
               ) : (
                 <p className={styles.monitorEmpty}>
-                  Ainda não há sessões concluídas registradas hoje.
+                  Ainda não há exercícios concluídos registrados hoje.
                 </p>
               )}
             </section>
