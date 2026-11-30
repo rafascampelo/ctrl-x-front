@@ -87,6 +87,7 @@ async function getTodayExerciseActivity(
 export function Dashboard({ role }: { role: User["role"] }) {
   const router = useRouter();
   const [copied, setCopied] = useState(false);
+  const [shortcutPatientId, setShortcutPatientId] = useState("");
 
   const session = useQuery({
     queryKey: ["auth", "me"],
@@ -123,7 +124,7 @@ export function Dashboard({ role }: { role: User["role"] }) {
   const isProfessional = profile.data?.role === "PROFESSIONAL";
 
   const patientsQuery = useQuery({
-    queryKey: ["care", userId, "patients"],
+    queryKey: ["care", userId, "patients", "all"],
     queryFn: ({ signal }) => getAllPatients(signal),
     enabled: !!userId && isProfessional,
     gcTime: 0,
@@ -176,9 +177,26 @@ export function Dashboard({ role }: { role: User["role"] }) {
     enabled: !!userId && isValidRole && role === "PATIENT",
     gcTime: 0,
   });
-  const finalizedRecords = calendarSummary.data?.days.reduce(
+
+  const monthlyDays = calendarSummary.data?.days ?? [];
+  const finalizedRecords = monthlyDays.reduce(
     (total, day) => total + day.clinical_record_count,
     0,
+  );
+  const monthlyExercises = monthlyDays.reduce(
+    (total, day) => total + day.exercise_count,
+    0,
+  );
+  const activeDaysCount = monthlyDays.filter(
+    (day) =>
+      day.pain_count > 0 ||
+      day.exercise_count > 0 ||
+      day.clinical_record_count > 0,
+  ).length;
+  const elapsedDaysInMonth = Math.max(now.getDate(), 1);
+  const consistencyPercent = Math.min(
+    100,
+    Math.round((activeDaysCount / elapsedDaysInMonth) * 100),
   );
 
   if (
@@ -219,13 +237,17 @@ export function Dashboard({ role }: { role: User["role"] }) {
     links.data?.filter((link) => link.status === "active") ?? [];
   const pendingLinks =
     links.data?.filter((link) => link.status === "pending") ?? [];
-  const todaySummary = calendarSummary.data?.days.find(
-    (day) => day.date === todayKey,
-  );
+  const todaySummary = monthlyDays.find((day) => day.date === todayKey);
   const todayPainCount = todaySummary?.pain_count ?? 0;
   const todayExerciseCount = todaySummary?.exercise_count ?? 0;
   const todayEvents =
     dailyRecords.data?.items.filter((event) => event.category !== "clinical_record") ?? [];
+
+  const linkedPatients = patientsQuery.data ?? [];
+  const targetPatientId =
+    linkedPatients.find((p) => p.id === shortcutPatientId)?.id ??
+    linkedPatients[0]?.id ??
+    "";
 
   async function copyCode(code: string) {
     try {
@@ -252,8 +274,77 @@ export function Dashboard({ role }: { role: User["role"] }) {
           <p className={styles.subtitle}>
             {patient
               ? "Acompanhe seu vínculo terapêutico, registre sua evolução diária e acesse seu histórico clínico."
-              : "Gerencie seus pacientes vinculados, elabore prontuários clínicos e prescreva rotinas de exercícios."}
+              : "Gerencie pacientes, prontuários clínicos e rotinas de exercícios em um só lugar."}
           </p>
+
+          {!patient && (
+            <nav
+              aria-label="Atalhos clínicos do fisioterapeuta"
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: "0.625rem",
+                marginTop: "1rem",
+              }}
+            >
+              {linkedPatients.length > 1 && (
+                <select
+                  aria-label="Selecionar paciente para atalho"
+                  value={targetPatientId}
+                  onChange={(e) => setShortcutPatientId(e.target.value)}
+                  style={{
+                    minHeight: "2.75rem",
+                    padding: "0.5rem 0.875rem",
+                    borderRadius: "var(--radius-control)",
+                    border: "1px solid var(--color-border-strong)",
+                    background: "var(--color-surface)",
+                    color: "var(--color-text)",
+                    fontSize: "0.875rem",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  {linkedPatients.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      Paciente: {p.full_name}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              <Link
+                href={
+                  targetPatientId
+                    ? `/professional/patients/${targetPatientId}/prescriptions`
+                    : "/professional/patients"
+                }
+                className={ui.button}
+              >
+                Exercícios
+              </Link>
+              <Link
+                href={
+                  targetPatientId
+                    ? `/professional/patients/${targetPatientId}/records`
+                    : "/professional/patients"
+                }
+                className={[ui.button, ui.secondary].join(" ")}
+              >
+                Prontuários
+              </Link>
+              <Link
+                href={
+                  targetPatientId
+                    ? `/professional/patients/${targetPatientId}/documents`
+                    : "/professional/patients"
+                }
+                className={[ui.button, ui.secondary].join(" ")}
+              >
+                Laudos e exames
+              </Link>
+            </nav>
+          )}
         </div>
 
         <div className={styles.headerActions}>
@@ -467,15 +558,25 @@ export function Dashboard({ role }: { role: User["role"] }) {
             <section className={styles.surface} aria-labelledby="history-summary-title">
               <div className={styles.surfaceHeader}>
                 <div>
-                  <h2 id="history-summary-title">Seu histórico neste mês</h2>
+                  <p className={ui.eyebrow}>Panorama mensal</p>
+                  <h2 id="history-summary-title">
+                    Resumo de{" "}
+                    <span className={styles.monthCapitalized}>
+                      {new Intl.DateTimeFormat("pt-BR", {
+                        month: "long",
+                        year: "numeric",
+                      }).format(now)}
+                    </span>
+                  </h2>
                   <p className={styles.metricHint}>
-                    {new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" }).format(now)}
+                    Acompanhe sua frequência de registros e evolução clínica no mês atual.
                   </p>
                 </div>
                 <Link href="/patient/timeline" className={ui.button}>
                   Abrir calendário
                 </Link>
               </div>
+
               {calendarSummary.isPending ? (
                 <CareLoading title="Carregando resumo do mês" />
               ) : calendarSummary.isError ? (
@@ -485,35 +586,81 @@ export function Dashboard({ role }: { role: User["role"] }) {
                   retry={() => void calendarSummary.refetch()}
                 />
               ) : (
-                <>
+                <div className={styles.monthlyPanel}>
+                  <div className={styles.monthlyProgressBox}>
+                    <div className={styles.monthlyProgressTop}>
+                      <span>
+                        Dias com acompanhamento registrado:{" "}
+                        <strong>
+                          {activeDaysCount} de {elapsedDaysInMonth}{" "}
+                          {elapsedDaysInMonth === 1 ? "dia" : "dias"}
+                        </strong>
+                      </span>
+                      <span className={styles.monthlyPercentBadge}>
+                        {consistencyPercent}% de constância
+                      </span>
+                    </div>
+                    <div
+                      className={styles.monthlyProgressTrack}
+                      role="progressbar"
+                      aria-valuenow={consistencyPercent}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-label="Constância de registros no mês"
+                    >
+                      <div
+                        className={styles.monthlyProgressFill}
+                        style={{ width: `${consistencyPercent}%` }}
+                      />
+                    </div>
+                  </div>
+
                   <dl className={styles.historyMetrics}>
-                    <div>
+                    <div className={styles.historyStatCard}>
+                      <dt>Treinos concluídos</dt>
+                      <dd>{monthlyExercises}</dd>
+                      <span className={styles.historyStatHint}>
+                        {monthlyExercises === 1
+                          ? "1 sessão registrada no mês"
+                          : `${monthlyExercises} sessões registradas no mês`}
+                      </span>
+                    </div>
+
+                    <div className={styles.historyStatCard}>
                       <dt>Registros de dor</dt>
                       <dd>{calendarSummary.data.pain.count}</dd>
+                      <span className={styles.historyStatHint}>
+                        {calendarSummary.data.pain.count > 0
+                          ? `Média ${calendarSummary.data.pain.average_intensity?.toLocaleString("pt-BR")}/10 · Última ${calendarSummary.data.pain.latest_intensity}/10`
+                          : "Nenhum episódio registrado"}
+                      </span>
                     </div>
-                    {calendarSummary.data.pain.count > 0 && (
-                      <>
-                        <div>
-                          <dt>Intensidade média</dt>
-                          <dd>{calendarSummary.data.pain.average_intensity?.toLocaleString("pt-BR")}/10</dd>
-                        </div>
-                        <div>
-                          <dt>Última intensidade</dt>
-                          <dd>{calendarSummary.data.pain.latest_intensity}/10</dd>
-                        </div>
-                      </>
-                    )}
-                    <div>
+
+                    <div className={styles.historyStatCard}>
                       <dt>Prontuários finalizados</dt>
                       <dd>{finalizedRecords}</dd>
+                      <span className={styles.historyStatHint}>
+                        {finalizedRecords === 1
+                          ? "1 avaliação clínica disponível"
+                          : `${finalizedRecords} avaliações clínicas disponíveis`}
+                      </span>
                     </div>
                   </dl>
-                  {calendarSummary.data.pain.count === 0 && (
-                    <p className={styles.mutedText}>
-                      <Link href="/patient/pain-diary">Registrar dor no diário</Link>
-                    </p>
+
+                  {activeDaysCount === 0 && (
+                    <div className={styles.monthlyEmptyBanner}>
+                      <p>
+                        Você ainda não possui registros neste mês. Comece registrando como está sua dor hoje ou concluindo um exercício prescrito.
+                      </p>
+                      <Link
+                        href="/patient/pain-diary"
+                        className={[ui.button, ui.secondary, styles.smallBtn].join(" ")}
+                      >
+                        + Registrar primeira entrada
+                      </Link>
+                    </div>
                   )}
-                </>
+                </div>
               )}
             </section>
           )}
@@ -729,7 +876,6 @@ export function Dashboard({ role }: { role: User["role"] }) {
             </section>
           )}
         </div>
-
       </div>
     </section>
   );

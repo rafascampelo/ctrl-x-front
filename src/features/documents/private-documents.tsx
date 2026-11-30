@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import {
   useInfiniteQuery,
   useMutation,
@@ -158,6 +158,7 @@ function DocumentOcrCard({
 export function PrivateDocuments({ patientId }: { patientId?: string }) {
   const { user } = useCare();
   const client = useQueryClient();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [title, setTitle] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [validationError, setValidationError] = useState("");
@@ -194,6 +195,9 @@ export function PrivateDocuments({ patientId }: { patientId?: string }) {
     onSuccess: async () => {
       setTitle("");
       setFile(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
       setValidationError("");
       setNotice(
         "Documento enviado com segurança. Revise o texto extraído antes de validar.",
@@ -314,6 +318,7 @@ export function PrivateDocuments({ patientId }: { patientId?: string }) {
               </label>
               <div className={styles.dropZone}>
                 <input
+                  ref={fileInputRef}
                   id="doc-file"
                   type="file"
                   accept=".pdf,image/jpeg,image/png,image/webp"

@@ -47,6 +47,8 @@ export function PatientTimeline() {
   const [category, setCategory] = useState<TimelineCategory | "all">("all");
 
   const monthKey = historyMonthKey(currentMonthDate);
+  const maxMonthKey = useMemo(() => historyMonthKey(new Date()), []);
+  const isCurrentOrFutureMonth = monthKey >= maxMonthKey;
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   const calendarQuery = useQuery({
@@ -114,6 +116,7 @@ export function PatientTimeline() {
   ];
 
   function shiftMonth(delta: number) {
+    if (delta > 0 && isCurrentOrFutureMonth) return;
     setSelectedDate(undefined);
     setCurrentMonthDate(
       (prev) => new Date(prev.getFullYear(), prev.getMonth() + delta, 1),
@@ -139,6 +142,17 @@ export function PatientTimeline() {
               type="button"
               className={styles.monthBtn}
               aria-label="Próximo mês"
+              disabled={isCurrentOrFutureMonth}
+              title={
+                isCurrentOrFutureMonth
+                  ? "Você já está no mês atual"
+                  : "Próximo mês"
+              }
+              style={
+                isCurrentOrFutureMonth
+                  ? { opacity: 0.4, cursor: "not-allowed" }
+                  : undefined
+              }
               onClick={() => shiftMonth(1)}
             >
               ›
@@ -232,16 +246,21 @@ export function PatientTimeline() {
               Horários no fuso {timezone.replaceAll("_", " ")}.
             </p>
           </div>
-          <Button
-            variant="secondary"
-            disabled={timelineQuery.isFetching || calendarQuery.isFetching}
-            onClick={() => {
-              void calendarQuery.refetch();
-              void timelineQuery.refetch();
-            }}
-          >
-            Atualizar
-          </Button>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+            <Link href="/patient/pain-diary" className={ui.button}>
+              + Registrar dor
+            </Link>
+            <Button
+              variant="secondary"
+              disabled={timelineQuery.isFetching || calendarQuery.isFetching}
+              onClick={() => {
+                void calendarQuery.refetch();
+                void timelineQuery.refetch();
+              }}
+            >
+              Atualizar
+            </Button>
+          </div>
         </div>
 
         {/* Filtros por Categoria */}
