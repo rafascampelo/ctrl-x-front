@@ -61,6 +61,26 @@ export function verifyDocumentOcr(documentId: string, input: VerifyOcrInput) {
   });
 }
 
+export function grantDocumentAccess(documentId: string, professionalId: string) {
+  const document = z.string().uuid().parse(documentId);
+  const professional = z.string().uuid().parse(professionalId);
+  return request(
+    `/documents/${document}/access/${professional}`,
+    z.undefined(),
+    { method: "POST" },
+  );
+}
+
+export function revokeDocumentAccess(documentId: string, professionalId: string) {
+  const document = z.string().uuid().parse(documentId);
+  const professional = z.string().uuid().parse(professionalId);
+  return request(
+    `/documents/${document}/access/${professional}`,
+    z.undefined(),
+    { method: "DELETE" },
+  );
+}
+
 export function getDocumentDownloadUrl(documentId: string) {
   const id = z.string().uuid().parse(documentId);
   return `/api/v1/documents/${id}/download`;

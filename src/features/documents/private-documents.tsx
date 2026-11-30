@@ -12,10 +12,12 @@ import ui from "@/components/ui/ui.module.css";
 import { useCare, useSessionError } from "@/features/care/care-area";
 import { CareError, CareLoading, Feedback } from "@/features/care/states";
 import { ApiError } from "@/services/api-client";
-import { getPatient } from "@/services/care";
+import { getAllLinks, getPatient } from "@/services/care";
 import {
+  grantDocumentAccess,
   getDocumentDownloadUrl,
   listDocuments,
+  revokeDocumentAccess,
   uploadClinicalDocument,
   verifyDocumentOcr,
 } from "@/services/documents";
@@ -42,13 +44,20 @@ function formatDateTime(iso: string) {
 
 function DocumentOcrCard({
   doc,
+  professionalName,
+  accessBusy,
+  onToggleAccess,
   onVerified,
 }: {
   doc: ClinicalDocument;
+  professionalName?: string;
+  accessBusy?: boolean;
+  onToggleAccess?: () => void;
   onVerified: () => void;
 }) {
   const [textDraft, setTextDraft] = useState(doc.extracted_text ?? "");
   const [editing, setEditing] = useState(!doc.is_verified);
+  const hasReviewText = !!textDraft.trim();
 
   const verifyMutation = useMutation({
     mutationFn: () =>
@@ -123,9 +132,18 @@ function DocumentOcrCard({
           className={styles.ocrTextarea}
           value={textDraft}
           disabled={!editing || verifyMutation.isPending}
+          aria-invalid={editing && !hasReviewText}
+          aria-describedby={
+            editing && !hasReviewText ? `ocr-text-help-${doc.id}` : undefined
+          }
           placeholder="Nenhum texto extraído automaticamente. Você pode transcrever manualmente as informações relevantes do exame aqui."
           onChange={(e) => setTextDraft(e.target.value)}
         />
+        {editing && !hasReviewText && (
+          <p className={styles.validationHint} id={`ocr-text-help-${doc.id}`}>
+            Informe ao menos um caractere para revisar o texto.
+          </p>
+        )}
 
         <div className={styles.docActions}>
           <a
@@ -141,13 +159,37 @@ function DocumentOcrCard({
             <Button
               type="button"
               className={styles.smallBtn}
-              disabled={verifyMutation.isPending}
+              disabled={verifyMutation.isPending || !hasReviewText}
               onClick={() => verifyMutation.mutate()}
             >
               {verifyMutation.isPending
                 ? "Validando…"
                 : "Confirmar revisão e validar texto"}
             </Button>
+          )}
+          {onToggleAccess && (
+            <div className={styles.accessControl}>
+              <p className={styles.accessStatus}>
+                {doc.professional_access_granted
+                  ? `Este documento está compartilhado com ${professionalName ?? "seu fisioterapeuta"}.`
+                  : `Este documento está privado para ${professionalName ?? "seu fisioterapeuta"}.`}
+              </p>
+              <Button
+                type="button"
+                variant={
+                  doc.professional_access_granted ? "secondary" : "primary"
+                }
+                className={styles.smallBtn}
+                disabled={accessBusy}
+                onClick={onToggleAccess}
+              >
+                {accessBusy
+                  ? "Atualizando acesso…"
+                  : doc.professional_access_granted
+                    ? "Revogar acesso"
+                    : "Compartilhar com fisioterapeuta"}
+              </Button>
+            </div>
           )}
         </div>
       </div>
@@ -183,6 +225,16 @@ export function PrivateDocuments({ patientId }: { patientId?: string }) {
     gcTime: 0,
   });
 
+  const linksQuery = useQuery({
+    queryKey: ["care", user.id, "links"],
+    queryFn: ({ signal }) => getAllLinks(signal),
+    enabled: !isProfessional,
+    gcTime: 0,
+  });
+  const activeProfessionalLink = linksQuery.data?.find(
+    (link) => link.status === "active",
+  );
+
   const uploadMutation = useMutation({
     mutationFn: () => {
       if (!file) throw new Error("Selecione um arquivo.");
@@ -208,8 +260,56 @@ export function PrivateDocuments({ patientId }: { patientId?: string }) {
     },
   });
 
+  const accessMutation = useMutation({
+    mutationFn: ({
+      documentId,
+      grant,
+    }: {
+      documentId: string;
+      grant: boolean;
+    }) => {
+      if (!activeProfessionalLink) {
+        throw new Error("Não há vínculo profissional ativo para compartilhar.");
+      }
+      return grant
+        ? grantDocumentAccess(
+            documentId,
+            activeProfessionalLink.professional_id,
+          )
+        : revokeDocumentAccess(
+            documentId,
+            activeProfessionalLink.professional_id,
+          );
+    },
+    onSuccess: async (_result, variables) => {
+      setNotice(
+        variables.grant
+          ? "Acesso ao documento concedido ao fisioterapeuta vinculado."
+          : "Acesso ao documento revogado.",
+      );
+      await client.invalidateQueries({
+        queryKey: ["care", user.id, "documents", patientId ?? "self"],
+      });
+    },
+    onError: async (error) => {
+      setNotice("");
+      if (error instanceof ApiError && [404, 409].includes(error.status)) {
+        await client.invalidateQueries({
+          queryKey: ["care", user.id, "links"],
+        });
+        await client.invalidateQueries({
+          queryKey: ["care", user.id, "documents", patientId ?? "self"],
+        });
+      }
+    },
+  });
+
   useSessionError(
-    patientQuery.error || docsQuery.error || uploadMutation.error,
+    patientQuery.error ||
+      docsQuery.error ||
+      linksQuery.error ||
+      uploadMutation.error ||
+      accessMutation.error,
   );
 
   if (isProfessional && patientQuery.isError) {
@@ -290,7 +390,15 @@ export function PrivateDocuments({ patientId }: { patientId?: string }) {
           )}
 
           {!isEndpointMissing && (
-            <Feedback error={uploadMutation.error} message={notice} />
+            <Feedback
+              error={
+                docsQuery.error ||
+                uploadMutation.error ||
+                accessMutation.error ||
+                linksQuery.error
+              }
+              message={notice}
+            />
           )}
 
           <form
@@ -370,7 +478,7 @@ export function PrivateDocuments({ patientId }: { patientId?: string }) {
 
           {docsQuery.isPending ? (
             <CareLoading title="Carregando documentos privados" />
-          ) : docsQuery.isError && !isEndpointMissing ? (
+          ) : docsQuery.isError && !docsQuery.data && !isEndpointMissing ? (
             <CareError
               error={docsQuery.error}
               retry={() => void docsQuery.refetch()}
@@ -384,25 +492,71 @@ export function PrivateDocuments({ patientId }: { patientId?: string }) {
               </p>
             </div>
           ) : (
-            <div className={styles.docsList}>
-              {documents.map((doc) => (
-                <DocumentOcrCard
-                  key={doc.id}
-                  doc={doc}
-                  onVerified={() => {
-                    setNotice("Texto revisado e marcado como validado.");
-                    void client.invalidateQueries({
-                      queryKey: [
-                        "care",
-                        user.id,
-                        "documents",
-                        patientId ?? "self",
-                      ],
-                    });
-                  }}
-                />
-              ))}
-            </div>
+            <>
+              <div className={styles.docsList}>
+                {documents.map((doc) => (
+                  <DocumentOcrCard
+                    key={doc.id}
+                    doc={doc}
+                    professionalName={
+                      activeProfessionalLink?.professional?.full_name
+                    }
+                    accessBusy={accessMutation.isPending || linksQuery.isPending}
+                    onToggleAccess={
+                      !isProfessional && activeProfessionalLink
+                        ? () => {
+                            setNotice("");
+                            uploadMutation.reset();
+                            accessMutation.mutate({
+                              documentId: doc.id,
+                              grant: !doc.professional_access_granted,
+                            });
+                          }
+                        : undefined
+                    }
+                    onVerified={() => {
+                      setNotice("Texto revisado e marcado como validado.");
+                      void client.invalidateQueries({
+                        queryKey: [
+                          "care",
+                          user.id,
+                          "documents",
+                          patientId ?? "self",
+                        ],
+                      });
+                    }}
+                  />
+                ))}
+              </div>
+              {!isProfessional && linksQuery.isPending && (
+                <p className={styles.accessStatus} role="status">
+                  Confirmando se há um vínculo profissional ativo…
+                </p>
+              )}
+              {!isProfessional &&
+                !linksQuery.isPending &&
+                !linksQuery.isError &&
+                !activeProfessionalLink && (
+                  <p className={styles.accessStatus}>
+                    Para compartilhar documentos, primeiro mantenha um vínculo
+                    ativo com um fisioterapeuta.
+                  </p>
+                )}
+              {docsQuery.hasNextPage && (
+                <Button
+                  variant="secondary"
+                  className={styles.loadMore}
+                  disabled={docsQuery.isFetchingNextPage}
+                  onClick={() => void docsQuery.fetchNextPage()}
+                >
+                  {docsQuery.isFetchingNextPage
+                    ? "Carregando…"
+                    : docsQuery.isFetchNextPageError
+                      ? "Tentar carregar novamente"
+                      : "Carregar mais documentos"}
+                </Button>
+              )}
+            </>
           )}
         </section>
       </div>

@@ -19,6 +19,7 @@ export const clinicalDocumentSchema = z.object({
   extracted_text: z.string().nullable().optional(),
   ocr_error: z.string().nullable().optional(),
   is_verified: z.boolean().default(false),
+  professional_access_granted: z.boolean().default(false),
   verified_at: z.string().datetime({ offset: true }).nullable().optional(),
   created_at: z.string().datetime({ offset: true }),
 });
@@ -34,6 +35,7 @@ export const verifyOcrSchema = z.object({
   extracted_text: z
     .string()
     .trim()
+    .min(1, "Informe ao menos um caractere para revisar o texto.")
     .max(20000, "Use até 20.000 caracteres."),
 });
 
