@@ -1,6 +1,8 @@
 import { z, type ZodType } from "zod";
 import { fetchJson } from "./api-client";
 import {
+  exerciseProgressSchema,
+  prescriptionCompletionInputSchema,
   prescriptionCompletionSchema,
   prescriptionCreateSchema,
   prescriptionPageSchema,
@@ -32,17 +34,56 @@ export function listPatientPrescriptions(
 
 export function logPrescriptionCompletion(
   prescriptionId: string,
+  exerciseId: string,
+  occurrenceDate: string,
   notes?: string,
 ) {
   const id = z.string().uuid().parse(prescriptionId);
+  const body = prescriptionCompletionInputSchema.parse({
+    exercise_id: exerciseId,
+    occurrence_date: occurrenceDate,
+    ...(notes?.trim() ? { notes: notes.trim() } : {}),
+  });
   return request(
     `/me/prescriptions/${id}/completions`,
     prescriptionCompletionSchema,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(notes?.trim() ? { notes: notes.trim() } : {}),
+      body: JSON.stringify(body),
     },
+  );
+}
+
+export function getPatientPrescriptionProgress(
+  prescriptionId: string,
+  occurrenceDate: string,
+  signal?: AbortSignal,
+) {
+  const id = z.string().uuid().parse(prescriptionId);
+  const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(occurrenceDate);
+  const query = new URLSearchParams({ occurrence_date: date });
+  return request(
+    `/me/prescriptions/${id}/progress?${query.toString()}`,
+    exerciseProgressSchema,
+    { signal },
+  );
+}
+
+export function getProfessionalPatientPrescriptionProgress(
+  patientId: string,
+  prescriptionId: string,
+  occurrenceDate: string,
+  signal?: AbortSignal,
+) {
+  const pid = z.string().uuid().parse(patientId);
+  const id = z.string().uuid().parse(prescriptionId);
+  const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(occurrenceDate);
+  const query = new URLSearchParams({ occurrence_date: date });
+  return request(
+    `/patients/${pid}/prescriptions/${id}/progress?${query.toString()}`,
+    exerciseProgressSchema,
+    { signal },
   );
 }
 
