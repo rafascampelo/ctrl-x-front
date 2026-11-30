@@ -150,7 +150,8 @@ export function AuthForm({ register: isRegister }: { register: boolean }) {
 
         {params.get("registered") && (
           <p className={styles.statusBanner} role="status">
-            Cadastro concluído com sucesso. Entre abaixo para acessar sua conta.
+            Solicitação recebida. Tente entrar com o e-mail e a senha informados;
+            se já houver uma conta, use a senha cadastrada anteriormente.
           </p>
         )}
 

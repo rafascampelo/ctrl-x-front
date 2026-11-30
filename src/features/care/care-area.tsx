@@ -53,12 +53,10 @@ export function CareArea({
     refetchInterval: 60_000,
   });
 
-  const error = expired || session.error;
-
-  if (error) {
+  if (expired) {
     return (
       <CareError
-        error={error}
+        error={expired}
         retry={() => {
           setExpired(null);
           void session.refetch();
@@ -69,6 +67,19 @@ export function CareArea({
   }
 
   if (session.isPending) return <CareLoading title="Verificando sua sessão" />;
+  if (
+    session.error &&
+    (!session.data || isExpired(session.error) ||
+      (session.error instanceof ApiError && session.error.status === 403))
+  ) {
+    return (
+      <CareError
+        error={session.error}
+        retry={() => void session.refetch()}
+        fetching={session.isFetching}
+      />
+    );
+  }
   if (session.data.role !== role)
     return <CareError error={new ApiError(403)} />;
 
@@ -80,6 +91,13 @@ export function CareArea({
           <p>{description}</p>
         </header>
 
+        {session.error && (
+          <CareError
+            error={session.error}
+            retry={() => void session.refetch()}
+            fetching={session.isFetching}
+          />
+        )}
         {children}
       </div>
     </CareContext.Provider>
