@@ -33,6 +33,12 @@ export const painRecordCreateSchema = z.object({
 
 export type PainRecordInput = z.infer<typeof painRecordCreateSchema>;
 
+export const painRecordUpdateSchema = painRecordCreateSchema.extend({
+  occurred_at: z.string().datetime({ offset: true }),
+});
+
+export type PainRecordUpdateInput = z.infer<typeof painRecordUpdateSchema>;
+
 export const painRecordSchema = z.object({
   id: z.string().uuid(),
   patient_id: z.string().uuid(),
