@@ -1,10 +1,12 @@
-import type { ZodType } from "zod";
+import { z, type ZodType } from "zod";
 import { fetchJson } from "./api-client.ts";
 import {
   painRecordCreateSchema,
   painRecordPageSchema,
   painRecordSchema,
+  painRecordUpdateSchema,
   type PainRecordInput,
+  type PainRecordUpdateInput,
 } from "../types/pain.ts";
 
 function request<T>(
@@ -48,5 +50,27 @@ export function createPainRecord(input: PainRecordInput) {
       intensity: parsed.intensity,
       ...(parsed.description ? { description: parsed.description } : {}),
     }),
+  });
+}
+
+export function updatePainRecord(id: string, input: PainRecordUpdateInput) {
+  const entryId = z.string().uuid().parse(id);
+  const parsed = painRecordUpdateSchema.parse(input);
+  return request(`/pain-entries/${entryId}`, painRecordSchema, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      region: parsed.region,
+      intensity: parsed.intensity,
+      description: parsed.description?.trim() || null,
+      occurred_at: parsed.occurred_at,
+    }),
+  });
+}
+
+export function deletePainRecord(id: string) {
+  const entryId = z.string().uuid().parse(id);
+  return request(`/pain-entries/${entryId}`, z.undefined(), {
+    method: "DELETE",
   });
 }

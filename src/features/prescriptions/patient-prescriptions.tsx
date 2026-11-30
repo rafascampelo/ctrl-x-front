@@ -124,12 +124,15 @@ export function PatientPrescriptions() {
       )}
 
       {!isEndpointMissing && (
-        <Feedback error={completeMutation.error} message={notice} />
+        <Feedback
+          error={completeMutation.error || query.error}
+          message={notice}
+        />
       )}
 
       {query.isPending ? (
         <CareLoading title="Carregando suas prescrições" />
-      ) : query.isError && !isEndpointMissing ? (
+      ) : query.isError && !query.data && !isEndpointMissing ? (
         <CareError
           error={query.error}
           retry={() => void query.refetch()}
@@ -143,8 +146,9 @@ export function PatientPrescriptions() {
           </p>
         </div>
       ) : (
-        <div className={styles.prescriptionsList}>
-          {prescriptions.map((rx) => {
+        <>
+          <div className={styles.prescriptionsList}>
+            {prescriptions.map((rx) => {
             const completedExerciseIds = new Set(
               rx.completions.flatMap((completion) =>
                 completion.occurrence_date === today &&
@@ -269,8 +273,23 @@ export function PatientPrescriptions() {
                 </div>
               </article>
             );
-          })}
-        </div>
+            })}
+          </div>
+          {query.hasNextPage && (
+            <Button
+              variant="secondary"
+              className={styles.loadMore}
+              disabled={query.isFetchingNextPage}
+              onClick={() => void query.fetchNextPage()}
+            >
+              {query.isFetchingNextPage
+                ? "Carregando…"
+                : query.isFetchNextPageError
+                  ? "Tentar carregar novamente"
+                  : "Carregar mais prescrições"}
+            </Button>
+          )}
+        </>
       )}
     </section>
   );

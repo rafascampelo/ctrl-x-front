@@ -63,10 +63,15 @@ export const linkRequestSchema = z.object({
     .trim()
     .uuid("Informe o código completo enviado pelo fisioterapeuta."),
 });
+const linkIdentitySchema = z.object({
+  full_name: z.string(),
+  email: z.string().email(),
+});
 export const linkSchema = z.object({
   id: z.string().uuid(),
   patient_id: z.string().uuid(),
   professional_id: z.string().uuid(),
+  professional: linkIdentitySchema.optional(),
   status: z.enum(["pending", "active", "revoked", "rejected", "cancelled"]),
   created_at: z.string().datetime({ offset: true }),
   accepted_at: z.string().datetime({ offset: true }).nullable(),

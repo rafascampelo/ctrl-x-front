@@ -11,15 +11,25 @@ import {
 import { Button } from "@/components/ui/button";
 import { useCare, useSessionError } from "@/features/care/care-area";
 import { CareError, CareLoading, Feedback } from "@/features/care/states";
-import { createPainRecord, listPainRecords } from "@/services/pain";
+import {
+  createPainRecord,
+  deletePainRecord,
+  listPainRecords,
+  updatePainRecord,
+} from "@/services/pain";
 import {
   BODY_REGIONS,
   formatBodyRegion,
   getPainSeverity,
   painRecordCreateSchema,
   type PainRecordInput,
+  type PainRecordUpdateInput,
 } from "@/types/pain";
 import styles from "./pain-diary.module.css";
+
+type PainEditDraft = Omit<PainRecordInput, "occurred_at"> & {
+  occurredAtLocal: string;
+};
 
 function formatRecordTimestamp(iso: string) {
   return new Intl.DateTimeFormat("pt-BR", {
@@ -28,12 +38,25 @@ function formatRecordTimestamp(iso: string) {
   }).format(new Date(iso));
 }
 
+function formatLocalDateTimeInput(iso: string) {
+  const date = new Date(iso);
+  const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return localDate.toISOString().slice(0, 19);
+}
+
 export function PainDiary() {
   const { user } = useCare();
   const client = useQueryClient();
   const [savedNotice, setSavedNotice] = useState("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [editing, setEditing] = useState<{
+    id: string;
+    values: PainEditDraft;
+  } | null>(null);
+  const [deleteConfirmation, setDeleteConfirmation] = useState<string | null>(
+    null,
+  );
 
   const {
     register,
@@ -55,6 +78,14 @@ export function PainDiary() {
   const selectedIntensity = useWatch({ control, name: "intensity" }) ?? 0;
   const severity = getPainSeverity(selectedIntensity);
   const invalidPeriod = !!startDate && !!endDate && startDate > endDate;
+
+  async function invalidatePainHistory() {
+    await Promise.all([
+      client.invalidateQueries({ queryKey: ["care", user.id, "pain-records"] }),
+      client.invalidateQueries({ queryKey: ["care", user.id, "history"] }),
+      client.invalidateQueries({ queryKey: ["care", user.id, "timeline"] }),
+    ]);
+  }
 
   const historyQuery = useInfiniteQuery({
     queryKey: ["care", user.id, "pain-records", { startDate, endDate }],
@@ -82,14 +113,33 @@ export function PainDiary() {
         intensity: selectedIntensity,
         description: "",
       });
-      await Promise.all([
-        client.invalidateQueries({ queryKey: ["care", user.id, "pain-records"] }),
-        client.invalidateQueries({ queryKey: ["care", user.id, "history"] }),
-      ]);
+      await invalidatePainHistory();
     },
   });
 
-  useSessionError(historyQuery.error || createMutation.error);
+  const updateMutation = useMutation({
+    mutationFn: ({ id, values }: { id: string; values: PainRecordUpdateInput }) =>
+      updatePainRecord(id, values),
+    onSuccess: async () => {
+      setEditing(null);
+      setDeleteConfirmation(null);
+      setSavedNotice("Registro atualizado no seu histórico.");
+      await invalidatePainHistory();
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: deletePainRecord,
+    onSuccess: async () => {
+      setDeleteConfirmation(null);
+      setSavedNotice("Registro removido do seu diário.");
+      await invalidatePainHistory();
+    },
+  });
+
+  const mutationError =
+    createMutation.error || updateMutation.error || deleteMutation.error;
+  useSessionError(historyQuery.error || mutationError);
 
   const records = [
     ...new Map(
@@ -113,7 +163,7 @@ export function PainDiary() {
           </div>
         </div>
 
-        <Feedback error={createMutation.error} message={savedNotice} />
+        <Feedback error={mutationError} message={savedNotice} />
 
         <form
           className={styles.form}
@@ -464,6 +514,7 @@ export function PainDiary() {
             <ul className={styles.recordList}>
               {records.map((item) => {
                 const itemSeverity = getPainSeverity(item.intensity);
+                const isEditing = editing?.id === item.id;
                 return (
                   <li key={item.id} className={styles.recordCard}>
                     <div className={styles.recordTop}>
@@ -477,12 +528,212 @@ export function PainDiary() {
                         {item.intensity}/10 · {itemSeverity.label}
                       </span>
                     </div>
-                    {item.description && (
+                    {isEditing && editing ? (
+                      <form
+                        className={styles.editForm}
+                        aria-busy={updateMutation.isPending}
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          const occurredAt = new Date(
+                            editing.values.occurredAtLocal,
+                          ).toISOString();
+                          updateMutation.mutate({
+                            id: item.id,
+                            values: {
+                              region: editing.values.region,
+                              intensity: editing.values.intensity,
+                              description: editing.values.description,
+                              occurred_at: occurredAt,
+                            },
+                          });
+                        }}
+                      >
+                        <div className={styles.editFields}>
+                          <div className={styles.filterField}>
+                            <label htmlFor={`pain-occurred-at-${item.id}`}>
+                              Data e horário da ocorrência (horário local)
+                            </label>
+                            <input
+                              id={`pain-occurred-at-${item.id}`}
+                              type="datetime-local"
+                              step={1}
+                              required
+                              value={editing.values.occurredAtLocal}
+                              disabled={updateMutation.isPending}
+                              onChange={(event) =>
+                                setEditing({
+                                  ...editing,
+                                  values: {
+                                    ...editing.values,
+                                    occurredAtLocal: event.target.value,
+                                  },
+                                })
+                              }
+                            />
+                          </div>
+                          <div className={styles.filterField}>
+                            <label htmlFor={`pain-region-${item.id}`}>
+                              Região
+                            </label>
+                            <select
+                              id={`pain-region-${item.id}`}
+                              value={editing.values.region}
+                              disabled={updateMutation.isPending}
+                              onChange={(event) =>
+                                setEditing({
+                                  ...editing,
+                                  values: {
+                                    ...editing.values,
+                                    region: event.target.value,
+                                  },
+                                })
+                              }
+                            >
+                              {BODY_REGIONS.map((region) => (
+                                <option key={region.id} value={region.id}>
+                                  {region.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className={styles.filterField}>
+                            <label htmlFor={`pain-intensity-${item.id}`}>
+                              Intensidade (0–10)
+                            </label>
+                            <input
+                              id={`pain-intensity-${item.id}`}
+                              type="number"
+                              min={0}
+                              max={10}
+                              step={1}
+                              value={editing.values.intensity}
+                              disabled={updateMutation.isPending}
+                              onChange={(event) =>
+                                setEditing({
+                                  ...editing,
+                                  values: {
+                                    ...editing.values,
+                                    intensity: Number(event.target.value),
+                                  },
+                                })
+                              }
+                            />
+                          </div>
+                        </div>
+                        <div className={styles.filterField}>
+                          <label htmlFor={`pain-description-${item.id}`}>
+                            Observações
+                          </label>
+                          <textarea
+                            id={`pain-description-${item.id}`}
+                            className={styles.textarea}
+                            maxLength={2000}
+                            value={editing.values.description ?? ""}
+                            disabled={updateMutation.isPending}
+                            onChange={(event) =>
+                              setEditing({
+                                ...editing,
+                                values: {
+                                  ...editing.values,
+                                  description: event.target.value,
+                                },
+                              })
+                            }
+                          />
+                        </div>
+                        <div className={styles.recordActions}>
+                          <Button disabled={updateMutation.isPending}>
+                            {updateMutation.isPending
+                              ? "Salvando…"
+                              : "Salvar alterações"}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={updateMutation.isPending}
+                            onClick={() => setEditing(null)}
+                          >
+                            Cancelar
+                          </Button>
+                        </div>
+                      </form>
+                    ) : item.description ? (
                       <p className={styles.recordDesc}>{item.description}</p>
-                    )}
+                    ) : null}
                     <time className={styles.recordDate} dateTime={item.occurred_at}>
                       {formatRecordTimestamp(item.occurred_at)}
                     </time>
+                    {!isEditing && (
+                      <div className={styles.recordActions}>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={updateMutation.isPending || deleteMutation.isPending}
+                          aria-label={`Editar registro de dor: ${formatBodyRegion(item.region)}`}
+                          onClick={() => {
+                            updateMutation.reset();
+                            deleteMutation.reset();
+                            setDeleteConfirmation(null);
+                            setEditing({
+                              id: item.id,
+                              values: {
+                                region: item.region,
+                                intensity: item.intensity,
+                                description: item.description ?? "",
+                                occurredAtLocal: formatLocalDateTimeInput(
+                                  item.occurred_at,
+                                ),
+                              },
+                            });
+                          }}
+                        >
+                          Editar
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          className={styles.dangerAction}
+                          disabled={updateMutation.isPending || deleteMutation.isPending}
+                          aria-label={`Excluir registro de dor: ${formatBodyRegion(item.region)}`}
+                          onClick={() => {
+                            setEditing(null);
+                            setDeleteConfirmation(item.id);
+                          }}
+                        >
+                          Excluir
+                        </Button>
+                      </div>
+                    )}
+                    {deleteConfirmation === item.id && (
+                      <div
+                        className={styles.deleteConfirmation}
+                        role="group"
+                        aria-label="Confirmar exclusão do registro"
+                      >
+                        <p>Excluir este registro do seu diário?</p>
+                        <div className={styles.recordActions}>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            className={styles.dangerAction}
+                            disabled={deleteMutation.isPending}
+                            onClick={() => deleteMutation.mutate(item.id)}
+                          >
+                            {deleteMutation.isPending
+                              ? "Excluindo…"
+                              : "Confirmar exclusão"}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={deleteMutation.isPending}
+                            onClick={() => setDeleteConfirmation(null)}
+                          >
+                            Manter registro
+                          </Button>
+                        </div>
+                      </div>
+                    )}
                   </li>
                 );
               })}
