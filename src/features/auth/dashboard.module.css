@@ -573,87 +573,155 @@
   user-select: all;
 }
 
-/* Lista rápida de pacientes */
-.patientList {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  gap: 0.625rem;
-}
-
-.patientRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  padding: 0.875rem 1rem;
-  border-radius: var(--radius-control);
-  background: var(--color-background);
-  border: 1px solid var(--color-border);
-}
-
-.patientRow strong {
-  display: block;
-  font-size: 0.9375rem;
-  color: var(--color-text);
-}
-
-.patientRow span {
-  font-size: 0.8125rem;
-  color: var(--color-muted);
-}
-
 .smallBtn {
   min-height: 2.25rem;
   padding: 0.375rem 0.875rem;
   font-size: 0.8125rem;
 }
 
-.monitorList {
+.activityFilters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  align-items: end;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.activityFilter {
+  display: grid;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.activityFilter label {
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.activityFilter input,
+.activityFilter select {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-background);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.activityFilter input:focus-visible,
+.activityFilter select:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.activityFilter input:disabled,
+.activityFilter select:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.activityCounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  margin: 0;
+  padding: 0.875rem 0;
+  border-block: 1px solid var(--color-border);
+}
+
+.activityCounts div {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.activityCounts dt {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+
+.activityCounts dd {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 1.125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.activityList {
   display: grid;
   padding: 0;
   margin: 0;
   list-style: none;
 }
 
-.monitorRow {
+.activityRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding-block: 0.875rem;
+  padding-block: 1rem;
   border-top: 1px solid var(--color-border);
 }
 
-.monitorRow:first-child {
+.activityRow:first-child {
   padding-top: 0;
   border-top: 0;
 }
 
-.monitorRow > div {
+.activityEvent {
   display: grid;
-  gap: 0.25rem;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0.375rem 0.625rem;
   min-width: 0;
 }
 
-.monitorRow strong {
+.activityPatient {
+  grid-column: 1 / -1;
   color: var(--color-text);
   font-size: 0.9375rem;
   font-weight: 600;
 }
 
-.monitorRow span,
-.monitorRow time {
+.activityCategory {
+  width: fit-content;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-background);
   color: var(--color-muted);
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
+  font-weight: 600;
 }
 
-.monitorRow time {
+.activityCategory[data-category="exercise"] {
+  border-color: transparent;
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.activityTitle,
+.activitySummary {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.activitySummary {
+  color: var(--color-tertiary);
+}
+
+.activityRow time {
   flex: 0 0 auto;
   color: var(--color-tertiary);
   font-variant-numeric: tabular-nums;
+  font-size: 0.8125rem;
 }
 
 .monitorEmpty {
@@ -893,7 +961,11 @@
     grid-column: 1 / -1;
   }
 
-  .monitorRow {
+  .activityFilters {
+    grid-template-columns: 1fr;
+  }
+
+  .activityRow {
     align-items: flex-start;
     flex-direction: column;
     gap: 0.375rem;

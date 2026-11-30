@@ -10,69 +10,19 @@ import { CareError, CareLoading } from "@/features/care/states";
 import { getPatientCalendar, getPatientTimeline } from "@/services/timeline";
 import { historyMonthKey } from "@/types/timeline";
 import { getAllLinks, getAllPatients, getProfile } from "@/services/care";
-import { getAllProfessionalPatientPrescriptions } from "@/services/prescriptions";
-import type { PatientProfile } from "@/types/care";
+import { getProfessionalActivity } from "@/services/professional-activity";
+import { localDateKey } from "@/features/prescriptions/local-date";
 import ui from "@/components/ui/ui.module.css";
 import styles from "./dashboard.module.css";
 import { authRequest, AuthError, dashboardPath, type User } from "./auth";
 
-type ExerciseMonitorPatient = {
-  id: string;
-  full_name: string;
-  exercise_count: number;
-  latest_completion: string;
-};
-
-async function getTodayExerciseActivity(
-  patients: PatientProfile[],
-  todayKey: string,
-  signal?: AbortSignal,
-) {
-  const activity: ExerciseMonitorPatient[] = [];
-  let nextPatient = 0;
-
-  async function worker() {
-    while (nextPatient < patients.length) {
-      const patient = patients[nextPatient++];
-      if (!patient) continue;
-
-      const prescriptions = await getAllProfessionalPatientPrescriptions(
-        patient.id,
-        signal,
-      );
-      const todayCompletions = prescriptions.flatMap((prescription) =>
-        prescription.completions
-          .filter(
-            (completion) =>
-              completion.exercise_id !== null &&
-              completion.occurrence_date === todayKey,
-          )
-          .map((completion) => completion.completed_at),
-      );
-
-      if (todayCompletions.length) {
-        activity.push({
-          id: patient.id,
-          full_name: patient.full_name,
-          exercise_count: todayCompletions.length,
-          latest_completion: todayCompletions.sort().at(-1)!,
-        });
-      }
-    }
-  }
-
-  await Promise.all(
-    Array.from({ length: Math.min(4, patients.length) }, () => worker()),
-  );
-  return activity.sort((a, b) =>
-    b.latest_completion.localeCompare(a.latest_completion),
-  );
-}
-
 export function Dashboard({ role }: { role: User["role"] }) {
   const router = useRouter();
   const [copied, setCopied] = useState(false);
-  const [shortcutPatientId, setShortcutPatientId] = useState("");
+  const [activityDate, setActivityDate] = useState(() =>
+    localDateKey(new Date()),
+  );
+  const [activityPatientId, setActivityPatientId] = useState("all");
 
   const session = useQuery({
     queryKey: ["auth", "me"],
@@ -114,6 +64,12 @@ export function Dashboard({ role }: { role: User["role"] }) {
     enabled: !!userId && isProfessional,
     gcTime: 0,
   });
+  const linkedPatients = patientsQuery.data ?? [];
+  const selectedActivityPatientId =
+    activityPatientId === "all" ||
+    linkedPatients.some((linkedPatient) => linkedPatient.id === activityPatientId)
+      ? activityPatientId
+      : "all";
 
   const now = new Date();
   const todayKey = [
@@ -123,28 +79,29 @@ export function Dashboard({ role }: { role: User["role"] }) {
   ].join("-");
   const month = historyMonthKey(now);
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const patientIds = patientsQuery.data?.map((patient) => patient.id) ?? [];
-  const exerciseMonitoring = useQuery({
+  const activity = useQuery({
     queryKey: [
       "care",
       userId,
-      "exercise-monitoring",
-      todayKey,
+      "professional-activity",
+      activityDate,
       timezone,
-      patientIds,
+      selectedActivityPatientId,
     ],
     queryFn: ({ signal }) =>
-      getTodayExerciseActivity(
-        patientsQuery.data ?? [],
-        todayKey,
-        signal,
-      ),
+      getProfessionalActivity({
+        date: activityDate,
+        timezone,
+        ...(selectedActivityPatientId !== "all"
+          ? { patientId: selectedActivityPatientId }
+          : {}),
+      }, signal),
     enabled:
       !!userId &&
       isProfessional &&
-      !patientsQuery.isPending &&
-      !patientsQuery.isError,
-    staleTime: 60_000,
+      patientsQuery.isSuccess &&
+      patientsQuery.data.length > 0,
+    staleTime: 30_000,
     refetchInterval: 300_000,
     gcTime: 0,
   });
@@ -227,11 +184,11 @@ export function Dashboard({ role }: { role: User["role"] }) {
   const todayEvents =
     dailyRecords.data?.items.filter((event) => event.category !== "clinical_record") ?? [];
 
-  const linkedPatients = patientsQuery.data ?? [];
-  const targetPatientId =
-    linkedPatients.find((p) => p.id === shortcutPatientId)?.id ??
-    linkedPatients[0]?.id ??
-    "";
+  const activityEvents = activity.data?.items ?? [];
+  const painActivityCount = activityEvents.filter(
+    (event) => event.category === "pain",
+  ).length;
+  const exerciseActivityCount = activityEvents.length - painActivityCount;
 
   async function copyCode(code: string) {
     try {
@@ -261,74 +218,6 @@ export function Dashboard({ role }: { role: User["role"] }) {
               : "Gerencie pacientes, prontuários clínicos e rotinas de exercícios em um só lugar."}
           </p>
 
-          {!patient && (
-            <nav
-              aria-label="Atalhos clínicos do fisioterapeuta"
-              style={{
-                display: "flex",
-                flexWrap: "wrap",
-                alignItems: "center",
-                gap: "0.625rem",
-                marginTop: "1rem",
-              }}
-            >
-              {linkedPatients.length > 1 && (
-                <select
-                  aria-label="Selecionar paciente para atalho"
-                  value={targetPatientId}
-                  onChange={(e) => setShortcutPatientId(e.target.value)}
-                  style={{
-                    minHeight: "2.75rem",
-                    padding: "0.5rem 0.875rem",
-                    borderRadius: "var(--radius-control)",
-                    border: "1px solid var(--color-border-strong)",
-                    background: "var(--color-surface)",
-                    color: "var(--color-text)",
-                    fontSize: "0.875rem",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  {linkedPatients.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      Paciente: {p.full_name}
-                    </option>
-                  ))}
-                </select>
-              )}
-
-              <Link
-                href={
-                  targetPatientId
-                    ? `/professional/patients/${targetPatientId}/prescriptions`
-                    : "/professional/patients"
-                }
-                className={ui.button}
-              >
-                Exercícios
-              </Link>
-              <Link
-                href={
-                  targetPatientId
-                    ? `/professional/patients/${targetPatientId}/records`
-                    : "/professional/patients"
-                }
-                className={[ui.button, ui.secondary].join(" ")}
-              >
-                Prontuários
-              </Link>
-              <Link
-                href={
-                  targetPatientId
-                    ? `/professional/patients/${targetPatientId}/documents`
-                    : "/professional/patients"
-                }
-                className={[ui.button, ui.secondary].join(" ")}
-              >
-                Laudos e exames
-              </Link>
-            </nav>
-          )}
         </div>
 
         <div className={styles.headerActions}>
@@ -648,39 +537,26 @@ export function Dashboard({ role }: { role: User["role"] }) {
               )}
             </section>
           )}
-          <section
-            className={styles.surface}
-            aria-labelledby="care-status-title"
-          >
-            <div className={styles.surfaceHeader}>
-              <div>
-                <p className={ui.eyebrow}>
-                  {patient ? "Relação de cuidado" : "Carteira de pacientes"}
-                </p>
-                <h2 id="care-status-title">
-                  {patient
-                    ? "Seu fisioterapeuta"
-                    : "Pacientes em acompanhamento"}
-                </h2>
-              </div>
-              <Link
-                href={
-                  patient
-                    ? "/patient/physiotherapist"
-                    : "/professional/patients"
-                }
-                className={ui.button}
-              >
-                {patient
-                  ? activeLinks.length > 0
+          {patient && (
+            <section
+              className={styles.surface}
+              aria-labelledby="care-status-title"
+            >
+              <div className={styles.surfaceHeader}>
+                <div>
+                  <p className={ui.eyebrow}>Relação de cuidado</p>
+                  <h2 id="care-status-title">Seu fisioterapeuta</h2>
+                </div>
+                <Link
+                  href="/patient/physiotherapist"
+                  className={ui.button}
+                >
+                  {activeLinks.length > 0
                     ? "Gerenciar vínculo"
-                    : "Conectar fisioterapeuta"
-                  : "Ver meus pacientes"}
-              </Link>
-            </div>
-
-            {patient ? (
-              activeLinks.length > 0 ? (
+                    : "Conectar fisioterapeuta"}
+                </Link>
+              </div>
+              {activeLinks.length > 0 ? (
                 <div className={styles.statusBox}>
                   <p className={styles.statusText}>
                     Você possui um fisioterapeuta autorizado para acompanhar sua
@@ -703,44 +579,9 @@ export function Dashboard({ role }: { role: User["role"] }) {
                     envie uma solicitação para iniciar seu acompanhamento.
                   </p>
                 </div>
-              )
-            ) : patientsQuery.isPending ? (
-              <CareLoading title="Carregando pacientes vinculados" />
-            ) : patientsQuery.isError ? (
-              <CareError
-                error={patientsQuery.error}
-                fetching={patientsQuery.isFetching}
-                retry={() => void patientsQuery.refetch()}
-              />
-            ) : patientsQuery.data.length > 0 ? (
-              <ul className={styles.patientList}>
-                {patientsQuery.data.slice(0, 4).map((p) => (
-                  <li key={p.id} className={styles.patientRow}>
-                    <div>
-                      <strong>{p.full_name}</strong>
-                      <span>Paciente vinculado</span>
-                    </div>
-                    <Link
-                      href={`/professional/patients/${p.id}`}
-                      className={[ui.button, ui.secondary, styles.smallBtn].join(
-                        " ",
-                      )}
-                    >
-                      Abrir atendimento
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <div className={styles.emptyBox}>
-                <p>
-                  {pendingLinks.length > 0
-                    ? `Você tem ${pendingLinks.length} solicitação(ões) aguardando resposta na aba Meus pacientes.`
-                    : "Nenhum paciente ativo no momento. Compartilhe seu código de vínculo para receber solicitações."}
-                </p>
-              </div>
-            )}
-          </section>
+              )}
+            </section>
+          )}
 
           {patient ? (
             <section className={styles.surface} aria-labelledby="roadmap-title">
@@ -786,27 +627,77 @@ export function Dashboard({ role }: { role: User["role"] }) {
           ) : (
             <section
               className={styles.surface}
-              aria-labelledby="exercise-monitor-title"
+              aria-labelledby="professional-activity-title"
             >
               <div className={styles.surfaceHeader}>
                 <div>
                   <p className={ui.eyebrow}>Atividade do dia</p>
-                  <h2 id="exercise-monitor-title">
-                    Exercícios registrados hoje
+                  <h2 id="professional-activity-title">
+                    Registros dos pacientes
                   </h2>
                   <p className={styles.mutedText}>
-                    Exercícios concluídos individualmente nas prescrições.
+                    Dores registradas e exercícios concluídos no dia selecionado.
                   </p>
                 </div>
                 <Button
                   variant="secondary"
                   disabled={
-                    patientsQuery.isPending || exerciseMonitoring.isFetching
+                    patientsQuery.isPending || activity.isFetching
                   }
-                  onClick={() => void exerciseMonitoring.refetch()}
+                  onClick={() => void activity.refetch()}
                 >
                   Atualizar
                 </Button>
+              </div>
+
+              <div className={styles.activityFilters}>
+                <div className={styles.activityFilter}>
+                  <label htmlFor="professional-activity-date">Dia</label>
+                  <input
+                    id="professional-activity-date"
+                    type="date"
+                    required
+                    value={activityDate}
+                    max={todayKey}
+                    onChange={(event) => {
+                      if (event.target.value) {
+                        setActivityDate(event.target.value);
+                      }
+                    }}
+                  />
+                </div>
+                <div className={styles.activityFilter}>
+                  <label htmlFor="professional-activity-patient">
+                    Paciente
+                  </label>
+                  <select
+                    id="professional-activity-patient"
+                    value={selectedActivityPatientId}
+                    disabled={
+                      patientsQuery.isPending ||
+                      patientsQuery.isError ||
+                      linkedPatients.length === 0
+                    }
+                    onChange={(event) =>
+                      setActivityPatientId(event.target.value)
+                    }
+                  >
+                    <option value="all">Todos os pacientes</option>
+                    {linkedPatients.map((linkedPatient) => (
+                      <option key={linkedPatient.id} value={linkedPatient.id}>
+                        {linkedPatient.full_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {activityDate !== todayKey && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => setActivityDate(todayKey)}
+                  >
+                    Hoje
+                  </Button>
+                )}
               </div>
 
               {patientsQuery.isPending ? (
@@ -819,42 +710,79 @@ export function Dashboard({ role }: { role: User["role"] }) {
                 />
               ) : patientsQuery.data.length === 0 ? (
                 <p className={styles.monitorEmpty}>
-                  Vincule pacientes para acompanhar os exercícios registrados.
+                  Nenhum paciente ativo para acompanhar. Os registros aparecerão
+                  aqui quando houver pacientes vinculados.
                 </p>
-              ) : exerciseMonitoring.isPending ? (
-                <CareLoading title="Verificando exercícios concluídos" />
-              ) : exerciseMonitoring.isError ? (
+              ) : activity.isPending ? (
+                <CareLoading title="Carregando registros dos pacientes" />
+              ) : activity.isError ? (
                 <CareError
-                  error={exerciseMonitoring.error}
-                  fetching={exerciseMonitoring.isFetching}
-                  retry={() => void exerciseMonitoring.refetch()}
+                  error={activity.error}
+                  fetching={activity.isFetching}
+                  retry={() => void activity.refetch()}
                 />
-              ) : exerciseMonitoring.data.length > 0 ? (
-                <ul className={styles.monitorList}>
-                  {exerciseMonitoring.data.map((item) => (
-                    <li key={item.id} className={styles.monitorRow}>
-                      <div>
-                        <strong>{item.full_name}</strong>
-                        <span>
-                          {item.exercise_count === 1
-                            ? "1 exercício concluído"
-                            : `${item.exercise_count} exercícios concluídos`}
-                        </span>
-                      </div>
-                      <time dateTime={item.latest_completion}>
-                        Último registro às{" "}
-                        {new Intl.DateTimeFormat("pt-BR", {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                          timeZone: timezone,
-                        }).format(new Date(item.latest_completion))}
-                      </time>
-                    </li>
-                  ))}
-                </ul>
+              ) : activityEvents.length > 0 ? (
+                <>
+                  <dl
+                    className={styles.activityCounts}
+                    aria-live="polite"
+                    aria-atomic="true"
+                  >
+                    <div>
+                      <dt>Registros de dor</dt>
+                      <dd>{painActivityCount}</dd>
+                    </div>
+                    <div>
+                      <dt>Exercícios concluídos</dt>
+                      <dd>{exerciseActivityCount}</dd>
+                    </div>
+                  </dl>
+                  <ul
+                    className={styles.activityList}
+                    aria-label="Atividade dos pacientes no dia selecionado"
+                  >
+                    {activityEvents.map((event) => (
+                      <li
+                        key={`${event.category}-${event.id}`}
+                        className={styles.activityRow}
+                      >
+                        <div className={styles.activityEvent}>
+                          <strong className={styles.activityPatient}>
+                            {event.patient_name}
+                          </strong>
+                          <span
+                            className={styles.activityCategory}
+                            data-category={event.category}
+                          >
+                            {event.category === "pain"
+                              ? "Dor registrada"
+                              : "Exercício concluído"}
+                          </span>
+                          <p className={styles.activityTitle}>
+                            {event.category === "pain"
+                              ? `${event.region ?? "Região não informada"} · intensidade ${event.intensity ?? "—"}/10`
+                              : event.title}
+                          </p>
+                          {event.category === "exercise" && event.summary && (
+                            <p className={styles.activitySummary}>
+                              Prescrição: {event.summary}
+                            </p>
+                          )}
+                        </div>
+                        <time dateTime={event.occurred_at}>
+                          {new Intl.DateTimeFormat("pt-BR", {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                            timeZone: timezone,
+                          }).format(new Date(event.occurred_at))}
+                        </time>
+                      </li>
+                    ))}
+                  </ul>
+                </>
               ) : (
                 <p className={styles.monitorEmpty}>
-                  Ainda não há exercícios concluídos registrados hoje.
+                  Nenhum registro de dor ou exercício encontrado para esse dia.
                 </p>
               )}
             </section>
