@@ -20,19 +20,26 @@ export function AppShell({ children }: { children: ReactNode }) {
     ? "/patient/dashboard"
     : "/professional/dashboard";
   const patient = pathname.startsWith("/patient/");
+  const isDashboard = pathname === dashboardHref;
+
   const professionalPatientRoute = !patient
     ? pathname.match(/^\/professional\/patients\/([^/]+)(?:\/(?:records|prescriptions|documents))?\/?$/)
     : null;
-  const backHref = professionalPatientRoute
-    ? professionalPatientRoute[0].includes("/records") ||
-      professionalPatientRoute[0].includes("/prescriptions") ||
-      professionalPatientRoute[0].includes("/documents")
-      ? `/professional/patients/${professionalPatientRoute[1]}`
-      : "/professional/patients"
-    : null;
+  const backHref = isDashboard
+    ? null
+    : professionalPatientRoute
+      ? professionalPatientRoute[0].includes("/records") ||
+        professionalPatientRoute[0].includes("/prescriptions") ||
+        professionalPatientRoute[0].includes("/documents")
+        ? `/professional/patients/${professionalPatientRoute[1]}`
+        : "/professional/patients"
+      : dashboardHref;
   const backLabel = backHref?.includes("/patients/")
     ? "Voltar para ficha do paciente"
-    : "Voltar para meus pacientes";
+    : backHref === "/professional/patients"
+      ? "Voltar para meus pacientes"
+      : "Voltar para visão geral";
+
   const workspaceSession = useQuery({
     queryKey: ["auth", "me"],
     queryFn: () => authRequest("me"),
@@ -50,6 +57,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       router.replace(dashboardPath(workspaceSession.data.role));
     }
   }, [pathname, workspaceSession.data, router]);
+
   const workspaceLinks = patient
     ? [
         { href: "/patient/dashboard", label: "Visão geral" },
@@ -163,7 +171,6 @@ export function AppShell({ children }: { children: ReactNode }) {
               variant="secondary"
               className={styles.backButton}
               aria-label={backLabel}
-              title={backLabel}
               onClick={() => {
                 if (window.history.length > 1) router.back();
                 else router.replace(backHref);
@@ -174,13 +181,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="1.8"
+                strokeWidth="2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               >
                 <path d="M19 12H5" />
                 <path d="m12 19-7-7 7-7" />
               </svg>
+              <span>Voltar</span>
             </Button>
           </div>
         )}

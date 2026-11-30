@@ -48,7 +48,7 @@
 
 .header h1 {
   margin: 0 0 0.5rem;
-  font-size: clamp(1.85rem, 3.8vw, 2.5rem);
+  font-size: clamp(1.65rem, 3.2vw, 2.25rem);
   font-weight: 700;
   color: var(--color-text);
 }
@@ -57,7 +57,7 @@
   color: var(--color-muted);
   margin: 0;
   max-width: 42rem;
-  font-size: 1rem;
+  font-size: 0.9375rem;
 }
 
 .headerActions {
@@ -404,28 +404,120 @@
   margin: 0.5rem 0 1.25rem;
 }
 
-.historyMetrics {
+/* Painel Mensal Reformulado */
+.monthCapitalized {
+  text-transform: capitalize;
+}
+
+.monthlyPanel {
+  display: grid;
+  gap: 1.125rem;
+}
+
+.monthlyProgressBox {
+  display: grid;
+  gap: 0.625rem;
+  padding: 1rem 1.125rem;
+  border-radius: var(--radius-control);
+  background: var(--color-background);
+  border: 1px solid var(--color-border);
+}
+
+.monthlyProgressTop {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  color: var(--color-muted);
+}
+
+.monthlyProgressTop strong {
+  color: var(--color-text);
+}
+
+.monthlyPercentBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.625rem;
+  border-radius: var(--radius-pill);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.monthlyProgressTrack {
+  width: 100%;
+  height: 0.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--color-border);
+  overflow: hidden;
+}
+
+.monthlyProgressFill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--color-primary);
+  transition: width 260ms ease;
+}
+
+.historyMetrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.875rem;
   margin: 0;
 }
 
-.historyMetrics div {
-  flex: 1 1 8rem;
+.historyStatCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 1rem 1.125rem;
+  border-radius: var(--radius-control);
+  background: var(--color-background);
+  border: 1px solid var(--color-border);
 }
 
-.historyMetrics dt {
+.historyStatCard dt {
   color: var(--color-muted);
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
 }
 
-.historyMetrics dd {
+.historyStatCard dd {
   margin: 0;
   color: var(--color-text);
-  font-size: 1.375rem;
+  font-family: var(--font-display);
+  font-size: 1.625rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+
+.historyStatHint {
+  font-size: 0.75rem;
+  color: var(--color-tertiary);
+  line-height: 1.4;
+}
+
+.monthlyEmptyBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.875rem 1rem;
+  border-radius: var(--radius-control);
+  background: var(--color-primary-soft);
+  border: 1px solid rgb(15 107 83 / 20%);
+}
+
+.monthlyEmptyBanner p {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--color-text);
+  flex: 1 1 16rem;
 }
 
 /* Status do Vínculo */
@@ -746,6 +838,12 @@
   }
 
   .layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .historyMetrics {
     grid-template-columns: 1fr;
   }
 }

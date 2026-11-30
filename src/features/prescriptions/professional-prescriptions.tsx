@@ -23,6 +23,7 @@ import {
   type PrescriptionInput,
 } from "@/types/prescriptions";
 import styles from "./prescriptions.module.css";
+import { localDateKey } from "./local-date";
 
 function formatDate(iso: string) {
   return new Intl.DateTimeFormat("pt-BR", {
@@ -39,6 +40,9 @@ export function ProfessionalPrescriptions({
   const { user } = useCare();
   const client = useQueryClient();
   const [notice, setNotice] = useState("");
+  const [occurrenceDate, setOccurrenceDate] = useState(() =>
+    localDateKey(new Date()),
+  );
 
   const patientQuery = useQuery({
     queryKey: ["care", user.id, "patient", patientId],
@@ -319,6 +323,15 @@ export function ProfessionalPrescriptions({
             </div>
           </div>
 
+          <label className={styles.occurrencePicker}>
+            <span>Consultar ocorrência</span>
+            <input
+              type="date"
+              value={occurrenceDate}
+              onChange={(event) => setOccurrenceDate(event.target.value)}
+            />
+          </label>
+
           {listQuery.isPending ? (
             <CareLoading title="Carregando prescrições do paciente" />
           ) : prescriptions.length === 0 ? (
@@ -327,7 +340,23 @@ export function ProfessionalPrescriptions({
             </div>
           ) : (
             <div className={styles.prescriptionsList}>
-              {prescriptions.map((rx) => (
+              {prescriptions.map((rx) => {
+                const completedExerciseIds = new Set(
+                  rx.completions.flatMap((completion) =>
+                    completion.occurrence_date === occurrenceDate &&
+                    completion.exercise_id
+                      ? [completion.exercise_id]
+                      : [],
+                  ),
+                );
+                const completedCount = completedExerciseIds.size;
+                const progressPercent = Math.round(
+                  (completedCount / rx.exercises.length) * 100,
+                );
+                const occurrenceComplete =
+                  completedCount === rx.exercises.length;
+
+                return (
                 <article key={rx.id} className={styles.prescriptionCard}>
                   <div className={styles.cardTop}>
                     <div>
@@ -342,9 +371,9 @@ export function ProfessionalPrescriptions({
                   </div>
 
                   <ul className={styles.exerciseList}>
-                    {rx.exercises.map((ex, idx) => (
+                    {rx.exercises.map((ex) => (
                       <li
-                        key={ex.id ?? `${rx.id}-${idx}`}
+                        key={ex.id}
                         className={styles.exerciseItem}
                       >
                         <div>
@@ -356,18 +385,52 @@ export function ProfessionalPrescriptions({
                         <span className={styles.dosagePill}>
                           {ex.sets}x · {ex.reps}
                         </span>
+                        <span
+                          className={
+                            completedExerciseIds.has(ex.id)
+                              ? styles.occurrenceStatus
+                              : styles.pendingStatus
+                          }
+                        >
+                          {completedExerciseIds.has(ex.id)
+                            ? "Concluído"
+                            : "Pendente"}
+                        </span>
                       </li>
                     ))}
                   </ul>
 
                   <div className={styles.cardFooter}>
                     <span className={styles.completionCount}>
-                      Concluído pelo paciente:{" "}
-                      <strong>{rx.completions.length} vez(es)</strong>
+                      <strong>
+                        {completedCount} de {rx.exercises.length} exercícios
+                      </strong>{" "}
+                      nesta ocorrência
+                    </span>
+                    <span className={styles.occurrenceStatus}>
+                      {occurrenceComplete
+                        ? "Treino completo"
+                        : completedCount > 0
+                          ? "Treino em andamento"
+                          : "Treino não iniciado"}
                     </span>
                   </div>
+                  <div
+                    className={styles.progressTrack}
+                    role="progressbar"
+                    aria-label={`Progresso de ${rx.title} em ${occurrenceDate}`}
+                    aria-valuenow={progressPercent}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                  >
+                    <div
+                      className={styles.progressFill}
+                      style={{ transform: `scaleX(${progressPercent / 100})` }}
+                    />
+                  </div>
                 </article>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>
