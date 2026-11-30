@@ -26,7 +26,25 @@ test("creates a diary entry with the patient's cookie and valid zero intensity",
   assert.equal(options.credentials, "include");
   assert.equal(options.method, "POST");
   assert.equal(options.cache, "no-store");
+  assert.match(new Headers(options.headers).get("Idempotency-Key") ?? "", /^[0-9a-f-]{36}$/i);
   assert.deepEqual(JSON.parse(String(options.body)), { region: "lombar", intensity: 0 });
+});
+
+test("reuses the create key when the same diary request is retried after a network failure", async (t) => {
+  const keys: string[] = [];
+  let requests = 0;
+  t.mock.method(globalThis, "fetch", async (_input: RequestInfo | URL, init?: RequestInit) => {
+    keys.push(new Headers(init?.headers).get("Idempotency-Key") ?? "");
+    requests += 1;
+    if (requests === 1) throw new TypeError("Synthetic network interruption");
+    return Response.json(entry, { status: 201 });
+  });
+  const data = { region: "retry area", intensity: 3 };
+
+  await assert.rejects(createPainRecord(data), TypeError);
+  await createPainRecord(data);
+
+  assert.equal(keys[0], keys[1]);
 });
 
 test("lists the patient's own entries using the opaque cursor and local date boundaries", async (t) => {
