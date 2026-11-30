@@ -49,7 +49,8 @@ registerHooks({
       return {
         format: "module",
         shortCircuit: true,
-        source: 'export function usePathname() { return "/patient/profile"; }',
+        source:
+          'export function usePathname() { return "/patient/profile"; } export function useRouter() { return { replace() {} }; }',
       };
     if (url.endsWith(".module.css"))
       return {
