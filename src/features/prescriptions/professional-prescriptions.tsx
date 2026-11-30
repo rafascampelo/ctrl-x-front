@@ -151,7 +151,10 @@ export function ProfessionalPrescriptions({
           )}
 
           {!isEndpointMissing && (
-            <Feedback error={createMutation.error} message={notice} />
+            <Feedback
+              error={listQuery.error || createMutation.error}
+              message={notice}
+            />
           )}
 
           <form
@@ -339,8 +342,9 @@ export function ProfessionalPrescriptions({
               <p>Nenhuma rotina prescrita ainda para este paciente.</p>
             </div>
           ) : (
-            <div className={styles.prescriptionsList}>
-              {prescriptions.map((rx) => {
+            <>
+              <div className={styles.prescriptionsList}>
+                {prescriptions.map((rx) => {
                 const completedExerciseIds = new Set(
                   rx.completions.flatMap((completion) =>
                     completion.occurrence_date === occurrenceDate &&
@@ -430,8 +434,21 @@ export function ProfessionalPrescriptions({
                   </div>
                 </article>
                 );
-              })}
-            </div>
+                })}
+              </div>
+              {listQuery.hasNextPage && (
+                <Button
+                  variant="secondary"
+                  className={styles.loadMore}
+                  disabled={listQuery.isFetchingNextPage}
+                  onClick={() => void listQuery.fetchNextPage()}
+                >
+                  {listQuery.isFetchingNextPage
+                    ? "Carregando…"
+                    : "Carregar mais prescrições"}
+                </Button>
+              )}
+            </>
           )}
         </section>
       </div>
