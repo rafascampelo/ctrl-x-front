@@ -47,7 +47,7 @@ test("authentication sends credentials and validates the API response", async (c
   assert.equal(dashboardPath("PROFESSIONAL"), "/professional/dashboard");
 });
 
-test("registration posts to the configured API and accepts a successful 201 response", async (context) => {
+test("registration accepts the same privacy-safe acknowledgement without parsing a user", async (context) => {
   const body = {
     email: "patient@example.test",
     password: "valid-password-123",
@@ -61,17 +61,11 @@ test("registration posts to the configured API and accepts a successful 201 resp
     assert.equal(new Headers(init?.headers).get("Content-Type"), "application/json");
     assert.deepEqual(JSON.parse(String(init?.body)), body);
     return Response.json({
-      id: "00000000-0000-4000-8000-000000000001",
-      email: body.email,
-      role: body.role,
-    }, { status: 201 });
+      detail: "If the email can be registered, sign in with the submitted credentials.",
+    }, { status: 202 });
   });
 
-  assert.deepEqual(await authRequest("register", body), {
-    id: "00000000-0000-4000-8000-000000000001",
-    email: body.email,
-    role: body.role,
-  });
+  assert.equal(await authRequest("register", body), undefined);
 });
 
 test("session lookup includes browser-managed credentials and prevents caching", async (context) => {

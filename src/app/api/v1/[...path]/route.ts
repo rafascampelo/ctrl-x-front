@@ -28,7 +28,15 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
       if (value) headers.set(name, value);
     }
     const session = request.cookies.get("ctrlx_access");
-    if (!health && session) headers.set("cookie", "ctrlx_access=" + encodeURIComponent(session.value));
+    const refresh = request.cookies.get("ctrlx_refresh");
+    const refreshEndpoint = path.length === 2 && path[0] === "auth" &&
+      (path[1] === "refresh" || path[1] === "logout");
+    const cookies = [];
+    if (!health && session) cookies.push("ctrlx_access=" + encodeURIComponent(session.value));
+    if (!health && refreshEndpoint && refresh) {
+      cookies.push("ctrlx_refresh=" + encodeURIComponent(refresh.value));
+    }
+    if (cookies.length) headers.set("cookie", cookies.join("; "));
 
     const options: RequestInit & { duplex: "half" } = {
       method: request.method, headers, body: read ? undefined : request.body, duplex: "half",
@@ -41,11 +49,12 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
       if (value) outgoing.set(name, value);
     }
     for (const cookie of upstream.headers.getSetCookie()) {
-      if (cookie.startsWith("ctrlx_access=")) {
+      if (cookie.startsWith("ctrlx_access=") || cookie.startsWith("ctrlx_refresh=")) {
         // Keep FastAPI's expiry, HttpOnly and Secure settings on issue, renewal and deletion.
+        const path = cookie.startsWith("ctrlx_access=") ? "/api/v1" : "/api/v1/auth";
         outgoing.append("set-cookie", cookie.replace(/;\s*Domain=[^;]*/ig, "")
           .replace(/;\s*SameSite=[^;]*/ig, "").replace(/;\s*Path=[^;]*/ig, "")
-          + "; SameSite=Lax; Path=/api/v1");
+          + `; SameSite=Lax; Path=${path}`);
       }
     }
     return new Response(upstream.body, { status: upstream.status, headers: outgoing });

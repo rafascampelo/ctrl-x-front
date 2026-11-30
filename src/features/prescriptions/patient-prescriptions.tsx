@@ -30,18 +30,14 @@ export function PatientPrescriptions() {
   const client = useQueryClient();
   const [notice, setNotice] = useState("");
   const [today, setToday] = useState(() => localDateKey(new Date()));
-  const [occurrenceDate, setOccurrenceDate] = useState(today);
 
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      const currentDate = localDateKey(new Date());
-      setToday(currentDate);
-      setOccurrenceDate((selectedDate) =>
-        selectedDate === today ? currentDate : selectedDate,
-      );
-    }, 60_000);
+    const timer = window.setInterval(
+      () => setToday(localDateKey(new Date())),
+      60_000,
+    );
     return () => window.clearInterval(timer);
-  }, [today]);
+  }, []);
 
   const query = useInfiniteQuery({
     queryKey: ["care", user.id, "prescriptions"],
@@ -123,16 +119,6 @@ export function PatientPrescriptions() {
         </Button>
       </div>
 
-      <label className={styles.occurrencePicker}>
-        <span>Data desta ocorrência</span>
-        <input
-          type="date"
-          value={occurrenceDate}
-          max={today}
-          onChange={(event) => setOccurrenceDate(event.target.value)}
-        />
-      </label>
-
       {isEndpointMissing && (
         <Feedback message="A tela de Prescrição de Exercícios está pronta e aguardando a ativação da rota /api/v1/me/prescriptions no back-end." />
       )}
@@ -161,7 +147,7 @@ export function PatientPrescriptions() {
           {prescriptions.map((rx) => {
             const completedExerciseIds = new Set(
               rx.completions.flatMap((completion) =>
-                completion.occurrence_date === occurrenceDate &&
+                completion.occurrence_date === today &&
                 completion.exercise_id
                   ? [completion.exercise_id]
                   : [],
@@ -222,7 +208,7 @@ export function PatientPrescriptions() {
                         }
                         aria-label={
                           completedExerciseIds.has(ex.id)
-                            ? `${ex.name}: concluído nesta ocorrência`
+                            ? `${ex.name}: concluído hoje`
                             : `Registrar ${ex.name} como concluído`
                         }
                         onClick={() => {
@@ -236,14 +222,14 @@ export function PatientPrescriptions() {
                           completeMutation.mutate({
                             prescriptionId: rx.id,
                             exerciseId: ex.id,
-                            occurrenceDate,
+                            occurrenceDate: today,
                           });
                         }}
                       >
                         {completeMutation.isPending &&
                         completeMutation.variables?.prescriptionId === rx.id &&
                         completeMutation.variables.exerciseId === ex.id &&
-                        completeMutation.variables.occurrenceDate === occurrenceDate
+                        completeMutation.variables.occurrenceDate === today
                           ? "Registrando…"
                           : completedExerciseIds.has(ex.id)
                             ? "Concluído"
@@ -258,7 +244,7 @@ export function PatientPrescriptions() {
                     <strong>
                       {completedCount} de {rx.exercises.length} exercícios
                     </strong>{" "}
-                    concluídos nesta ocorrência
+                    concluídos hoje
                   </span>
                   <span className={styles.occurrenceStatus}>
                     {occurrenceComplete
@@ -271,7 +257,7 @@ export function PatientPrescriptions() {
                 <div
                   className={styles.progressTrack}
                   role="progressbar"
-                  aria-label={`Progresso de ${rx.title} em ${occurrenceDate}`}
+                  aria-label={`Progresso de ${rx.title} hoje`}
                   aria-valuenow={progressPercent}
                   aria-valuemin={0}
                   aria-valuemax={100}

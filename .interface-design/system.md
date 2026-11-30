@@ -73,3 +73,9 @@ one-off colors.
   establish that pattern.
 - Maintain loading, error, empty, and success states with their current semantic
   colors and accessible roles.
+
+## Exercise tracking
+
+- Keep every prescribed exercise visible without an occurrence-date filter.
+- Apply completion status and progress to the patient's current local date
+  implicitly; do not make date selection a prerequisite for viewing the plan.

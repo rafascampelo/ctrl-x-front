@@ -7,7 +7,7 @@ import { CareArea } from "../src/features/care/care-area.tsx";
 import { localDateKey } from "../src/features/prescriptions/local-date.ts";
 import { PatientPrescriptions } from "../src/features/prescriptions/patient-prescriptions.tsx";
 
-test("patient exercises show occurrence-specific completion and workout progress", () => {
+test("patient exercises show all prescribed exercises with today's progress", () => {
   const today = new Date();
   const yesterday = new Date(today);
   yesterday.setDate(yesterday.getDate() - 1);
@@ -92,10 +92,10 @@ test("patient exercises show occurrence-specific completion and workout progress
   );
   client.clear();
 
-  assert.match(html, /type="date"/);
+  assert.doesNotMatch(html, /type="date"/);
   assert.match(html, /1 de 2 exercícios/);
   assert.match(html, /aria-valuenow="50"/);
-  assert.match(html, /Alongamento A: concluído nesta ocorrência/);
+  assert.match(html, /Alongamento A: concluído hoje/);
   assert.match(html, /Registrar Mobilidade B como concluído/);
   assert.match(html, /Mobilidade B/);
 });
